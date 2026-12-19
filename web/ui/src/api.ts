@@ -65,6 +65,8 @@ export interface ProcessResult {
   model_info: ModelInfo;
   settings: Settings;
   suggested_schema: string;
+  /** The document's row for batch output (see doc.Record). */
+  record: unknown;
 }
 
 export interface Pack { Name: string; Covers: string; Status: string; SizeMB: number }
