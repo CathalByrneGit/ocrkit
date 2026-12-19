@@ -3,7 +3,7 @@ LDFLAGS := -s -w
 LANG_PACK ?= english
 TAGS ?=
 
-.PHONY: build embed test dist $(PLATFORMS)
+.PHONY: build embed web test dist $(PLATFORMS)
 
 # Small binary; models download on first use into the user cache.
 build:
@@ -13,6 +13,11 @@ build:
 embed: build
 	bin/ocrkit models vendor $(LANG_PACK) models/assets
 	$(MAKE) build TAGS=embedmodels
+
+# Rebuild the web UI (Svelte 5 + kit-ui) into web/static, which the binary
+# embeds. The built files are committed, so `make build` needs no Node.
+web:
+	cd web/ui && npm ci --ignore-scripts && npm run check && npm run build
 
 test:
 	go test ./...

@@ -1,0 +1,14 @@
+html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-sans); }
+.shell { min-height: 100%; display: flex; flex-direction: column; }
+main { flex: 1; padding: var(--space-5); max-width: 1600px; width: 100%; box-sizing: border-box; margin: 0 auto; }
+.brand { font-weight: 600; font-size: var(--font-size-md); display: inline-flex; align-items: center; gap: 6px; padding-right: var(--space-3); }
+.brand .mark { color: var(--accent-blue); }
+.meta { display: inline-flex; gap: 6px; align-items: center; margin-right: var(--space-2); }
+.muted { color: var(--text-muted); }
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.section-title { margin: 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+a.ext { color: var(--accent-blue); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+a.ext:hover { text-decoration: underline; }
+code, .mono { font-family: var(--font-mono); font-size: .92em; }

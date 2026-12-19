@@ -81,7 +81,7 @@ func (s *server) info(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"version": s.version, "goonnx": onnx.Version, "kernel": onnx.SIMD(),
 		"pdf": doc.PDFSupport(), "embedded": models.EmbeddedBuild, "offline": s.store.Offline,
-		"csv_kinds": doc.CSVKinds,
+		"csv_kinds": doc.CSVKinds, "hub_url": hub.Endpoint(),
 	})
 }
 

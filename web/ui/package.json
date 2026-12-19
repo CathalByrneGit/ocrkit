@@ -1,0 +1,27 @@
+{
+  "name": "ocrkit-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@kenn-io/kit-ui": "github:kenn-io/kit-ui#8429396258d56b4417bd33898546d5dbcbf78504",
+    "@lucide/svelte": "1.62.0",
+    "@shikijs/langs": "^4.6.1",
+    "@shikijs/themes": "^4.6.1",
+    "dompurify": "^3.2.0",
+    "marked": "^18.0.0",
+    "shiki": "^4.0.0",
+    "svelte": "5.57.3"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tsconfig/svelte": "5.0.8",
+    "svelte-check": "4.7.7",
+    "typescript": "^6.0.0",
+    "vite": "^8.0.0"
+  }
+}

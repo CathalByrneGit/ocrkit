@@ -1,0 +1,68 @@
+export interface Info {
+  version: string;
+  goonnx: string;
+  kernel: string;
+  pdf: string;
+  embedded: boolean;
+  offline: boolean;
+  csv_kinds: string[];
+  hub_url: string;
+}
+
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+export interface Line { text: string; confidence: number; bbox: Rect }
+export interface Page { width: number; height: number; preview: string; lines: Line[] }
+
+export interface Extraction {
+  fields?: Record<string, unknown>;
+  sources?: Record<string, { method: string; raw: string; page?: number }>;
+  key_values: { key: string; value: string; page: number }[] | null;
+  entities: { type: string; text: string; normalized?: unknown; page: number }[] | null;
+  tables: string[][][] | null;
+}
+
+export interface ProcessResult {
+  name: string;
+  elapsed_ms: number;
+  markdown: string;
+  text: string;
+  json: string;
+  extraction: Extraction;
+  csv: Record<string, string>;
+  pages: Page[];
+}
+
+export interface Pack { Name: string; Covers: string; Status: string; SizeMB: number }
+export interface HubFile { path: string; size: number; sha256?: string }
+export interface ModelCheck { path: string; compatible: boolean; unsupported?: string[] }
+export interface Installed { repo: string; revision: string; files: HubFile[]; models: ModelCheck[] | null }
+export interface ModelsResponse { packs: Pack[]; installed: Installed[] | null; dir: string }
+
+export interface HubModel {
+  id: string;
+  downloads: number;
+  likes: number;
+  tags: string[] | null;
+  pipeline_tag: string;
+  lastModified: string;
+  url: string;
+}
+export interface RepoFiles { revision: string; files: HubFile[]; url: string }
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(path, init);
+  const body = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  return body as T;
+}
+
+export const postJSON = <T>(path: string, body: unknown) =>
+  api<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export function mb(bytes: number): string {
+  return bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+}
+
+export function compact(n: number): string {
+  return new Intl.NumberFormat(undefined, { notation: "compact" }).format(n);
+}

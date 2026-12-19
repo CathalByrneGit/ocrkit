@@ -435,7 +435,7 @@ func (m *model) hubDetail(w int) []string {
 		if models.MatchesDefault(f.Path) {
 			st = m.th.fg(m.th.text)
 		}
-		size := fmt.Sprintf("%8.1f MB ", float64(f.Size)/1e6)
+		size := fmt.Sprintf("%9s ", humanSize(f.Size))
 		out = append(out, lbl.Render(size)+m.link(st.Render(path), hit.URL+"/blob/main/"+f.Path))
 	}
 	return out
@@ -460,4 +460,11 @@ func (m *model) modalView() string {
 	)
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(m.th.borderFocus).
 		Padding(1, 2).Width(w).Render(body)
+}
+
+func humanSize(n int64) string {
+	if n >= 1e6 {
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%d kB", max(1, (n+500)/1000))
 }
