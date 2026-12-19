@@ -76,9 +76,13 @@ func (m *RGB) ToImage() *image.RGBA {
 	return img
 }
 
-// Resize performs bilinear resampling (half-pixel centres, like OpenCV).
-// When shrinking by more than 2x an area pre-filter is applied to avoid aliasing.
+// Resize performs bilinear resampling (half-pixel centres, like OpenCV)
+// when enlarging, and area averaging (like OpenCV's INTER_AREA) when
+// shrinking in both directions, so thin strokes and dots survive.
 func (m *RGB) Resize(w, h int) *RGB {
+	if w < m.W && h < m.H {
+		return m.resizeArea(w, h)
+	}
 	src := m
 	for src.W >= 2*w && src.H >= 2*h && src.W >= 4 && src.H >= 4 {
 		src = src.halve()
@@ -198,6 +202,66 @@ func (m *RGB) CropQuad(q Quad) *RGB {
 	}
 	if float64(ch)/float64(cw) >= 1.5 {
 		out = out.Rotate90(1)
+	}
+	return out
+}
+
+// areaWeights lists, for each output index, the source indices it covers
+// and the fraction of each.
+func areaWeights(src, dst int) [][]struct {
+	i int
+	f float32
+} {
+	scale := float64(src) / float64(dst)
+	out := make([][]struct {
+		i int
+		f float32
+	}, dst)
+	for d := range out {
+		a, b := float64(d)*scale, float64(d+1)*scale
+		for i := int(a); i < src && float64(i) < b; i++ {
+			lo, hi := math.Max(a, float64(i)), math.Min(b, float64(i+1))
+			if hi > lo {
+				out[d] = append(out[d], struct {
+					i int
+					f float32
+				}{i, float32((hi - lo) / scale)})
+			}
+		}
+	}
+	return out
+}
+
+// resizeArea shrinks by averaging the source area under each output pixel.
+func (m *RGB) resizeArea(w, h int) *RGB {
+	xw, yw := areaWeights(m.W, w), areaWeights(m.H, h)
+	// horizontal pass into a float buffer, then vertical
+	tmp := make([]float32, m.H*w*3)
+	for y := 0; y < m.H; y++ {
+		row := m.Pix[y*m.W*3:]
+		for x, ws := range xw {
+			var acc [3]float32
+			for _, e := range ws {
+				for c := 0; c < 3; c++ {
+					acc[c] += float32(row[e.i*3+c]) * e.f
+				}
+			}
+			copy(tmp[(y*w+x)*3:], acc[:])
+		}
+	}
+	out := &RGB{W: w, H: h, Pix: make([]uint8, w*h*3)}
+	for y, ws := range yw {
+		for x := 0; x < w; x++ {
+			var acc [3]float32
+			for _, e := range ws {
+				for c := 0; c < 3; c++ {
+					acc[c] += tmp[(e.i*w+x)*3+c] * e.f
+				}
+			}
+			for c := 0; c < 3; c++ {
+				out.Pix[(y*w+x)*3+c] = uint8(min(255, max(0, acc[c]+0.5)))
+			}
+		}
 	}
 	return out
 }

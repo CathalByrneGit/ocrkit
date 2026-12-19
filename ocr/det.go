@@ -388,11 +388,7 @@ func (d *Detector) distanceBox(count int, sumTop, sumBot, sumP, peak float64, mi
 	if peak < float64(d.opts.BoxThresh) || lh < d.opts.MinSize/2 {
 		return Quad{}, 0, false
 	}
-	// sides: the core stops short of the line ends; then a margin of 9% of
-	// the height all round, the context such recognisers are trained with
-	m := 0.09 * lh
-	x0, x1 := float64(minX)-0.15*lh-m, float64(maxX+1)+0.15*lh+m
-	top, bot = top-m, bot+m
+	x0, x1 := float64(minX)-0.15*lh, float64(maxX+1)+0.15*lh
 	sx, sy := float64(destW)/float64(w), float64(destH)/float64(h)
 	cl := func(v, hi float64) float64 { return math.Max(0, math.Min(hi, math.Round(v))) }
 	X0, X1 := cl(x0*sx, float64(destW)), cl(x1*sx, float64(destW))
