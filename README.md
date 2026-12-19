@@ -6,6 +6,8 @@ or a whole batch. It runs on [goonnx](https://github.com/CathalByrneGit/goonnx),
 a pure-Go ONNX runtime. Language packs for eleven script families work out of
 the box. Other text detectors and recognisers can be searched for and
 installed from Hugging Face, and [some are known to work](#known-to-work).
+Tables with wrapped cells or spanning headers can be rebuilt with
+[Pleias-OCR's table structure model](#tables).
 
 ```sh
 ocrkit md invoice.png                 # Markdown
@@ -13,6 +15,7 @@ ocrkit extract -schema s.json a.pdf   # JSON fields
 ocrkit csv -what tables invoice.png   # CSV
 ocrkit tui *.png                      # terminal UI
 ocrkit serve                          # web UI on http://127.0.0.1:8080
+ocrkit md -layout pleias report.pdf   # tables rebuilt by a structure model
 ocrkit models known                   # Hugging Face models checked to read well
 ocrkit models search paddleocr        # Hugging Face search, with sizes and links
 ocrkit schema sample.pdf > s.json     # suggest a schema from a sample
@@ -147,6 +150,7 @@ tab list them too.
 | [PaddlePaddle/PP-OCRv5_mobile_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) | lines | 5 MB | 29/29 | detector |
 | [PaddlePaddle/PP-OCRv6_medium_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx) | lines | 62 MB | 29/29 | detector |
 | [PaddlePaddle/PP-OCRv5_server_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx) | lines | 88 MB | 29/29 | detector, slow on CPU |
+| [PleIAs/Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) | tables | 16 MB | – | `rel2` only, for `-layout pleias`: see [Tables](#tables) |
 
 Recognisers run with the default detector, and detectors with the english
 pack's recogniser. Detectors replace the default one under **Override parts**,
@@ -199,7 +203,42 @@ overlay or CLI flags:
 | min line confidence `-min-conf` | 0.5 | drop uncertain lines |
 | PDF DPI `-dpi` | 200 | PDF render resolution |
 | review below `-review-below` | 0.8 | flag low-confidence fields |
+| tables `-layout` | builtin | `pleias`: rebuild tables with Pleias-OCR's structure model ([Tables](#tables)) |
 | model input `-norm -color -resize -words -blank` | auto | recogniser scaling (`paddle`, `imagenet`, `unit`, `raw`), `rgb`/`bgr`, `pad`/`stretch`, word-by-word, blank `first`/`last` |
+
+### Tables
+
+By default ocrkit builds tables from where text sits on the page. That
+handles ruled and borderless tables, but not cells that wrap onto several
+lines (the table stops after the first row) or headers that span columns (they
+drop out of the table). `-layout pleias`, or **Advanced settings → Tables →
+Pleias model**, or the TUI's `A` overlay, rebuilds tables with `rel2`, the
+4M-parameter table structure model of
+[Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) (MIT). It predicts
+which lines share a row, a column and a cell, which are headers, and how far
+cells span. ocrkit runs it in Go on the lines its own OCR read, whichever
+model read them. Install its two files (16 MB) once:
+
+```sh
+ocrkit models install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy
+```
+
+or pick it under **Find tables** in the Hugging Face tab. On the test pages it
+adds about 0.1 s a page:
+
+```
+$ ocrkit md -layout pleias spanning.png      # built-in: "Q1 Q2" and "Product" fall out
+| Product | Q1 Units | Q1 Value | Q2 Units | Q2 Value |
+| --- | --- | --- | --- | --- |
+| Widget | 120 | 2,400 | 140 | 2,800 |
+```
+
+Spanning cells fill every column they cover, and stacked header rows fold
+into one ("Q1 Units"), so Markdown, CSV and schema extraction read them as
+usual. The JSON output keeps each cell's row, column, spans, lines and box
+under `cells`, with `header_rows`. When rel2's grid for a table has more
+empty cells than the built-in one, the built-in table is kept. Pleias's
+reading order, page roles and form fields aren't used.
 
 ## Terminal UI
 
