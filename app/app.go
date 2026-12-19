@@ -1,0 +1,70 @@
+// Package app wires model resolution, OCR, layout and extraction together;
+// it is shared by the CLI, TUI and web server.
+package app
+
+import (
+	"fmt"
+	"image"
+	"time"
+
+	"github.com/ocrkit/ocrkit/doc"
+	"github.com/ocrkit/ocrkit/models"
+	"github.com/ocrkit/ocrkit/ocr"
+)
+
+// Request describes one document to process.
+type Request struct {
+	Data     []byte // image or PDF bytes
+	Name     string
+	Spec     models.Spec
+	Schema   *doc.Schema // optional: schema-driven JSON extraction
+	DayFirst bool
+	// Progress, if set, is called after each page.
+	Progress func(page, total int)
+}
+
+// Result bundles every output format.
+type Result struct {
+	Document   *doc.Document   `json:"document"`
+	Markdown   string          `json:"markdown"`
+	Text       string          `json:"text"`
+	Extraction *doc.Extraction `json:"extraction"`
+	Elapsed    time.Duration   `json:"elapsed_ns"`
+	Pages      []image.Image   `json:"-"`
+}
+
+// Process runs the full pipeline.
+func Process(store *models.Store, req Request) (*Result, error) {
+	start := time.Now()
+	eng, err := store.Engine(req.Spec)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := doc.Decode(req.Data)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]*ocr.Result, len(pages))
+	for i, p := range pages {
+		r, err := eng.Process(p)
+		if err != nil {
+			return nil, fmt.Errorf("page %d: %w", i+1, err)
+		}
+		results[i] = r
+		if req.Progress != nil {
+			req.Progress(i+1, len(pages))
+		}
+	}
+	d := doc.Analyze(results)
+	d.Source = req.Name
+	opt := doc.DefaultExtractOptions()
+	opt.DayFirst = req.DayFirst
+	return &Result{
+		Document:   d,
+		Markdown:   d.Markdown(),
+		Text:       d.Text(),
+		Extraction: doc.Extract(d, req.Schema, opt),
+		Elapsed:    time.Since(start),
+		Pages:      pages,
+	}, nil
+}

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ocrkit</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232f6fec'/><path d='M8 10h16M8 16h11M8 22h14' stroke='white' stroke-width='3' stroke-linecap='round'/></svg>">
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #16181d; --muted: #646b78; --line: #e2e5ea;
+  --accent: #2f6fec; --accent-ink: #fff; --soft: #eef3fe; --ok: #1f8a4c; --bad: #c2410c;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1115; --panel: #171a20; --ink: #e8eaee; --muted: #9aa1ad; --line: #2a2f38;
+          --accent: #5b8ef5; --soft: #1c2433; --ok: #4ade80; --bad: #fb923c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--ink); }
+header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.brand { font-weight: 700; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.brand small { font-weight: 400; color: var(--muted); }
+nav button, .tabs button { background: none; border: 0; padding: 6px 10px; border-radius: 7px; color: var(--muted); font: inherit; cursor: pointer; }
+nav button.on, .tabs button.on { background: var(--soft); color: var(--accent); font-weight: 600; }
+.meta { margin-left: auto; color: var(--muted); font-size: 12px; }
+main { padding: 20px; max-width: 1500px; margin: 0 auto; }
+.grid { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.card h3 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+select, input[type=text], textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; }
+textarea { font-family: var(--mono); font-size: 12px; min-height: 120px; resize: vertical; }
+button.primary, button.btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 8px 14px; border-radius: 7px; font: inherit; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; width: 100%; margin-top: 16px; }
+button:disabled { opacity: .5; cursor: default; }
+button.btn.small { padding: 3px 9px; font-size: 12px; }
+.drop { border: 2px dashed var(--line); border-radius: var(--radius); padding: 26px 14px; text-align: center; color: var(--muted); cursor: pointer; transition: .15s; }
+.drop.hover, .drop:hover { border-color: var(--accent); background: var(--soft); color: var(--ink); }
+.drop strong { color: var(--ink); display: block; margin-bottom: 4px; word-break: break-all; }
+details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 14px; }
+.results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 1300px) { .results { grid-template-columns: 1fr; } }
+.viewer { position: relative; overflow: auto; max-height: 78vh; background: var(--bg); border-radius: 7px; }
+.viewer img { display: block; width: 100%; }
+.viewer svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.viewer polygon { fill: rgba(47,111,236,.10); stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
+.viewer polygon:hover, .viewer polygon.hl { fill: rgba(47,111,236,.32); }
+.tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--panel); padding: 4px 8px; border-radius: 5px; font-size: 12px; max-width: 420px; display: none; z-index: 10; }
+.toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.toolbar .tabs { display: flex; gap: 2px; }
+.toolbar .spacer { flex: 1; }
+.out { max-height: 74vh; overflow: auto; }
+pre { margin: 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.md h1, .md h2, .md h3 { margin: .8em 0 .4em; line-height: 1.25; }
+.md h1 { font-size: 1.5em; } .md h2 { font-size: 1.25em; } .md h3 { font-size: 1.08em; }
+.md p { margin: .5em 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; margin: .6em 0; }
+th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+th { background: var(--soft); font-weight: 600; }
+.kv td:first-child { color: var(--muted); width: 35%; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; background: var(--soft); color: var(--accent); }
+.pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); }
+.muted { color: var(--muted); }
+.empty { color: var(--muted); text-align: center; padding: 60px 20px; }
+.err { color: var(--bad); margin-top: 10px; white-space: pre-wrap; }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .7s linear infinite; vertical-align: -2px; }
+@keyframes s { to { transform: rotate(360deg); } }
+.pages { display: flex; gap: 6px; margin-bottom: 8px; }
+.list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; }
+.item { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.item:hover, .item.on { border-color: var(--accent); background: var(--soft); }
+.models-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 1000px) { .models-grid { grid-template-columns: 1fr; } }
+code { font-family: var(--mono); font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">ocrkit <small id="ver"></small></div>
+  <nav><button class="on" data-view="process">Process</button><button data-view="models">Models</button></nav>
+  <div class="meta" id="meta"></div>
+</header>
+
+<main>
+<!-- ============ PROCESS ============ -->
+<section id="view-process">
+  <div class="grid">
+    <div class="card">
+      <h3>Document</h3>
+      <div class="drop" id="drop"><strong id="fname">Drop an image or PDF</strong>or click to choose · PNG, JPEG, TIFF, BMP, WebP, GIF, PDF</div>
+      <input type="file" id="file" hidden accept="image/*,.pdf,.tif,.tiff,.webp">
+      <label for="lang">Language pack</label>
+      <select id="lang"></select>
+      <details>
+        <summary>JSON extraction schema</summary>
+        <label for="schema">Fields to extract (optional)</label>
+        <textarea id="schema" placeholder='{
+  "invoice_number": "string",
+  "date": "date",
+  "total": {"type": "money", "labels": ["amount due"]},
+  "line_items": {"type": "array", "items": {"description": "string", "qty": "number", "price": "money"}}
+}'></textarea>
+        <label><input type="checkbox" id="mdy"> Dates are month/day/year</label>
+      </details>
+      <details>
+        <summary>Custom models</summary>
+        <label>Detection model</label><input type="text" id="det" placeholder="hf:owner/repo/path/det.onnx or local path">
+        <label>Recognition model</label><input type="text" id="rec" placeholder="hf:owner/repo/path/rec.onnx">
+        <label>Dictionary</label><input type="text" id="dict" placeholder="hf:owner/repo/path/dict.txt">
+      </details>
+      <button class="primary" id="run" disabled>Run OCR</button>
+      <div class="err" id="err"></div>
+    </div>
+
+    <div id="resultArea">
+      <div class="card empty" id="placeholder">Results appear here: text, Markdown, JSON, extracted fields and CSV.</div>
+      <div class="results" id="results" hidden>
+        <div class="card">
+          <div class="toolbar"><h3 style="margin:0">Page</h3><div class="pages" id="pages"></div><div class="spacer"></div><span class="muted" id="stats"></span></div>
+          <div class="viewer" id="viewer"><img id="pageImg" alt=""><svg id="overlay"></svg></div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="tabs" id="outTabs">
+              <button class="on" data-tab="md">Markdown</button><button data-tab="text">Text</button>
+              <button data-tab="json">JSON</button><button data-tab="extract">Extract</button><button data-tab="csv">CSV</button>
+            </div>
+            <div class="spacer"></div>
+            <select id="csvKind" hidden style="width:auto"></select>
+            <button class="btn small" id="rawToggle">Raw</button>
+            <button class="btn small" id="copy">Copy</button>
+            <button class="btn small" id="download">Download</button>
+          </div>
+          <div class="out" id="out"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MODELS ============ -->
+<section id="view-models" hidden>
+  <div class="models-grid">
+    <div class="card">
+      <h3>Language packs</h3>
+      <table id="packs"></table>
+      <h3 style="margin-top:24px">Installed from Hugging Face</h3>
+      <div id="installed" class="muted">None yet.</div>
+      <p class="muted" style="font-size:12px">Cache: <code id="cacheDir"></code></p>
+    </div>
+    <div class="card">
+      <h3>Search Hugging Face</h3>
+      <div style="display:flex;gap:8px">
+        <input type="text" id="q" placeholder="e.g. paddleocr, ocr, layout, table">
+        <button class="btn" id="searchBtn">Search</button>
+      </div>
+      <label><input type="checkbox" id="allRepos"> Include repos not tagged ONNX</label>
+      <div class="list" id="hits" style="margin-top:10px"></div>
+      <div id="repoFiles" style="margin-top:14px"></div>
+    </div>
+  </div>
+</section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let file = null, result = null, page = 0, tab = "md", raw = false;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---------- navigation ----------
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  $("view-process").hidden = b.dataset.view !== "process";
+  $("view-models").hidden = b.dataset.view !== "models";
+  if (b.dataset.view === "models") loadModels();
+});
+
+// ---------- info ----------
+api("/api/info").then(i => {
+  $("ver").textContent = "v" + i.version;
+  $("meta").textContent = `goonnx ${i.goonnx} · ${i.kernel} · PDF: ${i.pdf || "unavailable"}${i.offline ? " · offline" : ""}`;
+  $("csvKind").innerHTML = i.csv_kinds.map(k => `<option>${k}</option>`).join("");
+});
+loadPacks();
+async function loadPacks() {
+  const m = await api("/api/models");
+  const cur = $("lang").value || "english";
+  $("lang").innerHTML = m.packs.map(p => `<option value="${p.Name}" ${p.Name === cur ? "selected" : ""}>${p.Name}${p.Status ? "" : " (downloads " + p.SizeMB.toFixed(0) + " MB)"}</option>`).join("");
+  return m;
+}
+
+// ---------- upload ----------
+const drop = $("drop");
+drop.onclick = () => $("file").click();
+$("file").onchange = (e) => setFile(e.target.files[0]);
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("hover"); };
+drop.ondragleave = () => drop.classList.remove("hover");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("hover"); setFile(e.dataTransfer.files[0]); };
+document.addEventListener("paste", (e) => { const f = [...e.clipboardData.files][0]; if (f) setFile(f); });
+function setFile(f) { if (!f) return; file = f; $("fname").textContent = f.name; $("run").disabled = false; }
+
+$("run").onclick = async () => {
+  const fd = new FormData();
+  fd.append("file", file);
+  ["lang", "schema", "det", "rec", "dict"].forEach(k => fd.append(k, $(k).value));
+  if ($("mdy").checked) fd.append("mdy", "1");
+  $("run").disabled = true; $("err").textContent = "";
+  $("run").innerHTML = '<span class="spin"></span> Processing…';
+  try {
+    result = await api("/api/process", { method: "POST", body: fd });
+    page = 0; showResult(); loadPacks();
+  } catch (e) { $("err").textContent = e.message; }
+  $("run").disabled = false; $("run").textContent = "Run OCR";
+};
+
+// ---------- results ----------
+function showResult() {
+  $("placeholder").hidden = true; $("results").hidden = false;
+  const lines = result.pages.reduce((n, p) => n + (p.lines || []).length, 0);
+  $("stats").textContent = `${result.pages.length} page(s) · ${lines} lines · ${(result.elapsed_ms / 1000).toFixed(2)}s`;
+  $("pages").innerHTML = result.pages.length > 1 ? result.pages.map((_, i) => `<button class="btn small" data-p="${i}">${i + 1}</button>`).join("") : "";
+  $("pages").querySelectorAll("button").forEach(b => b.onclick = () => { page = +b.dataset.p; drawPage(); });
+  drawPage(); renderOut();
+}
+
+function drawPage() {
+  const p = result.pages[page];
+  $("pageImg").src = p.preview;
+  const svg = $("overlay");
+  svg.setAttribute("viewBox", `0 0 ${p.width} ${p.height}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.innerHTML = (p.lines || []).map((l, i) =>
+    `<polygon data-i="${i}" points="${l.box.map(pt => pt.x + "," + pt.y).join(" ")}"></polygon>`).join("");
+  svg.querySelectorAll("polygon").forEach(pg => {
+    const l = p.lines[+pg.dataset.i];
+    pg.onmousemove = (e) => { const t = $("tip"); t.style.display = "block"; t.style.left = e.clientX + 12 + "px"; t.style.top = e.clientY + 12 + "px"; t.textContent = `${l.text}  (${(l.confidence * 100).toFixed(1)}%)`; };
+    pg.onmouseleave = () => $("tip").style.display = "none";
+    pg.onclick = () => navigator.clipboard?.writeText(l.text);
+  });
+}
+
+$("outTabs").querySelectorAll("button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  $("outTabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  renderOut();
+});
+$("rawToggle").onclick = () => { raw = !raw; renderOut(); };
+$("csvKind").onchange = renderOut;
+
+function currentText() {
+  switch (tab) {
+    case "md": return result.markdown;
+    case "text": return result.text;
+    case "json": return result.json;
+    case "extract": return JSON.stringify(result.extraction, null, 2);
+    case "csv": return result.csv[$("csvKind").value] || "";
+  }
+}
+
+function renderOut() {
+  if (!result) return;
+  $("csvKind").hidden = tab !== "csv";
+  $("rawToggle").hidden = !(tab === "md" || tab === "extract" || tab === "csv");
+  $("rawToggle").textContent = raw ? "Rendered" : "Raw";
+  const out = $("out");
+  if (tab === "md" && !raw) out.innerHTML = `<div class="md">${renderMarkdown(result.markdown)}</div>`;
+  else if (tab === "extract" && !raw) out.innerHTML = renderExtraction(result.extraction);
+  else if (tab === "csv" && !raw) out.innerHTML = renderCSV(currentText());
+  else out.innerHTML = `<pre>${esc(currentText())}</pre>`;
+}
+
+$("copy").onclick = () => navigator.clipboard.writeText(currentText());
+$("download").onclick = () => {
+  const ext = { md: "md", text: "txt", json: "json", extract: "extract.json", csv: $("csvKind").value + ".csv" }[tab];
+  const base = (result.name || "document").replace(/\.[^.]+$/, "");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([currentText()], { type: "text/plain" }));
+  a.download = `${base}.${ext}`; a.click();
+};
+
+// Minimal Markdown renderer for ocrkit's output subset (no external deps).
+function renderMarkdown(md) {
+  const blocks = md.split(/\n{2,}/); let html = "";
+  for (const b of blocks) {
+    const lines = b.split("\n");
+    if (/^<!-- page/.test(b)) continue;
+    if (b.trim() === "---") { html += "<hr>"; continue; }
+    const h = b.match(/^(#{1,6}) (.*)/);
+    if (h) { html += `<h${h[1].length}>${esc(h[2])}</h${h[1].length}>`; continue; }
+    if (lines.length > 1 && /^\|/.test(lines[0]) && /^\|( --- \|)+/.test(lines[1])) {
+      const cells = (l) => l.slice(1, -1).split(/(?<!\\)\|/).map(c => esc(c.trim().replace(/\\\|/g, "|")));
+      html += "<table><tr>" + cells(lines[0]).map(c => `<th>${c}</th>`).join("") + "</tr>" +
+        lines.slice(2).map(l => "<tr>" + cells(l).map(c => `<td>${c}</td>`).join("") + "</tr>").join("") + "</table>";
+      continue;
+    }
+    if (lines.every(l => /^(- |\d+\. )/.test(l))) {
+      const ordered = /^\d/.test(lines[0]);
+      html += `<${ordered ? "ol" : "ul"}>` + lines.map(l => `<li>${esc(l.replace(/^(- |\d+\. )/, ""))}</li>`).join("") + `</${ordered ? "ol" : "ul"}>`;
+      continue;
+    }
+    html += `<p>${lines.map(l => esc(l.replace(/^\\/, "").replace(/ {2}$/, ""))).join("<br>")}</p>`;
+  }
+  return html;
+}
+
+function renderExtraction(ex) {
+  let h = "";
+  if (ex.fields) {
+    h += "<h4>Fields</h4><table class='kv'>" + Object.entries(ex.fields).map(([k, v]) => {
+      const src = ex.sources?.[k];
+      let val = v === null ? "<span class='muted'>not found</span>" :
+        Array.isArray(v) ? tableFromObjects(v) : esc(typeof v === "object" ? JSON.stringify(v) : v);
+      return `<tr><td>${esc(k)}</td><td>${val}${src ? ` <span class="pill">${src.method}</span>` : ""}</td></tr>`;
+    }).join("") + "</table>";
+  }
+  h += "<h4>Key / value pairs</h4>" + (ex.key_values.length ? "<table class='kv'>" + ex.key_values.map(kv => `<tr><td>${esc(kv.key)}</td><td>${esc(kv.value)}</td></tr>`).join("") + "</table>" : "<p class='muted'>None detected.</p>");
+  h += "<h4>Entities</h4>" + (ex.entities.length ? "<table><tr><th>Type</th><th>Text</th><th>Normalized</th></tr>" + ex.entities.map(e => `<tr><td><span class="pill">${e.type}</span></td><td>${esc(e.text)}</td><td>${esc(e.normalized == null ? "" : typeof e.normalized === "object" ? JSON.stringify(e.normalized) : e.normalized)}</td></tr>`).join("") + "</table>" : "<p class='muted'>None detected.</p>");
+  h += `<h4>Tables</h4><p class="muted">${ex.tables.length} table(s). See the CSV tab.</p>`;
+  return h;
+}
+function tableFromObjects(rows) {
+  if (!rows.length) return "<span class='muted'>empty</span>";
+  const keys = Object.keys(rows[0]);
+  return "<table><tr>" + keys.map(k => `<th>${esc(k)}</th>`).join("") + "</tr>" + rows.map(r => "<tr>" + keys.map(k => `<td>${esc(r[k] ?? "")}</td>`).join("") + "</tr>").join("") + "</table>";
+}
+function parseCSV(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function renderCSV(text) {
+  if (!text) return "<p class='muted'>Nothing to export for this kind (fields need a schema).</p>";
+  const rows = parseCSV(text);
+  return "<table>" + rows.map((r, i) => r.length === 1 && r[0] === "" ? "<tr><td colspan=99 style='border:0'>&nbsp;</td></tr>" :
+    "<tr>" + r.map(c => i === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`).join("") + "</tr>").join("") + "</table>";
+}
+
+// ---------- models ----------
+async function loadModels() {
+  const m = await loadPacks();
+  $("cacheDir").textContent = m.dir;
+  $("packs").innerHTML = "<tr><th>Pack</th><th>Covers</th><th></th></tr>" + m.packs.map(p => `<tr><td><b>${p.Name}</b><br><span class="muted">${p.SizeMB.toFixed(0)} MB</span></td><td>${esc(p.Covers)}</td><td>${p.Status ? `<span class="pill ok">${p.Status}</span>` : `<button class="btn small" data-pull="${p.Name}">Download</button>`}</td></tr>`).join("");
+  $("packs").querySelectorAll("[data-pull]").forEach(b => b.onclick = async () => {
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try { await api("/api/models/pull", { method: "POST", body: JSON.stringify({ Lang: b.dataset.pull }) }); } catch (e) { alert(e.message); }
+    loadModels();
+  });
+  const inst = m.installed || [];
+  $("installed").innerHTML = inst.length ? inst.map(r => `
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between"><b>${esc(r.repo)}</b><button class="btn small" data-rm="${esc(r.repo)}">Remove</button></div>
+      <div class="muted" style="font-size:12px">rev ${r.revision.slice(0, 7)} · ${r.files.length} files</div>
+      ${(r.models || []).map(md => `<div style="margin-top:6px;font-size:12px"><code>${esc(md.path)}</code>
+        ${md.compatible ? '<span class="pill ok">compatible</span>' : `<span class="pill bad">unsupported: ${esc((md.unsupported || []).join(", "))}</span>`}
+        <div class="muted">in ${esc((md.inputs || []).join(" "))} → out ${esc((md.outputs || []).join(" "))}</div>
+        <button class="btn small" data-use="det" data-ref="hf:${esc(r.repo)}/${esc(md.path)}">Use as detector</button>
+        <button class="btn small" data-use="rec" data-ref="hf:${esc(r.repo)}/${esc(md.path)}">Use as recognizer</button></div>`).join("")}
+      ${r.files.filter(f => f.path.endsWith(".txt")).map(f => `<div style="font-size:12px;margin-top:4px"><code>${esc(f.path)}</code> <button class="btn small" data-use="dict" data-ref="hf:${esc(r.repo)}/${esc(f.path)}">Use as dictionary</button></div>`).join("")}
+    </div>`).join("") : "None yet.";
+  $("installed").querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { await api("/api/hub/installed?repo=" + encodeURIComponent(b.dataset.rm), { method: "DELETE" }); loadModels(); });
+  $("installed").querySelectorAll("[data-use]").forEach(b => b.onclick = () => { $(b.dataset.use).value = b.dataset.ref; b.textContent = "✓ set"; });
+}
+
+$("searchBtn").onclick = search;
+$("q").onkeydown = (e) => { if (e.key === "Enter") search(); };
+async function search() {
+  $("hits").innerHTML = '<span class="spin"></span>'; $("repoFiles").innerHTML = "";
+  try {
+    const res = await api(`/api/hub/search?q=${encodeURIComponent($("q").value)}${$("allRepos").checked ? "&all=1" : ""}`);
+    $("hits").innerHTML = res.length ? res.map(m => `<div class="item" data-repo="${esc(m.id)}"><span>${esc(m.id)}<br><span class="muted" style="font-size:12px">${esc(m.pipeline_tag || "")}</span></span><span class="muted" style="font-size:12px;text-align:right">↓ ${m.downloads.toLocaleString()}<br>♥ ${m.likes}</span></div>`).join("") : "<p class='muted'>No results.</p>";
+    $("hits").querySelectorAll(".item").forEach(it => it.onclick = () => { $("hits").querySelectorAll(".item").forEach(x => x.classList.toggle("on", x === it)); showFiles(it.dataset.repo); });
+  } catch (e) { $("hits").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+async function showFiles(repo) {
+  $("repoFiles").innerHTML = '<span class="spin"></span>';
+  try {
+    const r = await api("/api/hub/files?repo=" + encodeURIComponent(repo));
+    const pick = (p) => /\.(onnx|txt|json|ya?ml)$/.test(p);
+    $("repoFiles").innerHTML = `<h3>${esc(repo)} <span class="muted">@${r.revision.slice(0, 7)}</span></h3>
+      <div class="list" style="max-height:34vh">${r.files.map(f => `<label style="margin:0;color:var(--ink)"><input type="checkbox" value="${esc(f.path)}" ${pick(f.path) && f.size < 300e6 ? "checked" : ""}> <code>${esc(f.path)}</code> <span class="muted">${(f.size / 1e6).toFixed(1)} MB</span></label>`).join("")}</div>
+      <button class="primary" id="installBtn">Install selected</button><div id="installMsg"></div>`;
+    $("installBtn").onclick = async () => {
+      const patterns = [...$("repoFiles").querySelectorAll("input:checked")].map(i => i.value);
+      if (!patterns.length) return;
+      $("installBtn").disabled = true; $("installBtn").innerHTML = '<span class="spin"></span> Downloading…';
+      try {
+        const res = await api("/api/hub/install", { method: "POST", body: JSON.stringify({ repo, patterns }) });
+        const bad = (res.models || []).filter(m => !m.compatible);
+        $("installMsg").innerHTML = `<p>Installed ${res.files.length} file(s). ${bad.length ? `<span class="pill bad">${bad.length} model(s) use unsupported ops</span>` : (res.models || []).length ? '<span class="pill ok">all models compatible</span>' : ""}</p>`;
+        loadModels();
+      } catch (e) { $("installMsg").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+      $("installBtn").disabled = false; $("installBtn").textContent = "Install selected";
+    };
+  } catch (e) { $("repoFiles").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+</script>
+</body>
+</html>
