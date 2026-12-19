@@ -52,7 +52,11 @@
   const knownGroups = $derived([
     { title: "Read text", hint: "use as the model", items: known.filter((k) => k.kind === "recognizer") },
     { title: "Find lines", hint: "use under Override parts", items: known.filter((k) => k.kind === "detector") },
+    { title: "Find tables", hint: "choose under Advanced settings", items: known.filter((k) => k.kind === "layout") },
   ]);
+  // A known entry with patterns installs only the files they match (base-name globs, as the server matches).
+  const globRe = (g: string) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+  const knownPatterns = (repo: string) => known.find((k) => k.repo === repo)?.patterns;
 
   async function search(opts: { pick?: boolean; prefer?: string } = {}) {
     searching = true;
@@ -84,7 +88,9 @@
       const r = await api<RepoFiles>(`/api/hub/files?repo=${encodeURIComponent(m.id)}`);
       if (selected?.id !== m.id) return;
       files = r;
-      chosen = Object.fromEntries(r.files.map((f) => [f.path, wanted(f.path) && f.size < 300e6]));
+      const pats = knownPatterns(m.id)?.map(globRe);
+      const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+      chosen = Object.fromEntries(r.files.map((f) => [f.path, pats ? pats.some((g) => g.test(base(f.path))) : wanted(f.path) && f.size < 300e6]));
     } catch (e) {
       filesError = (e as Error).message;
     }
@@ -143,7 +149,7 @@
                     <span class="sub">
                       {#if have.has(k.repo)}<span class="mark" title="Installed on this computer"><Check size={12} aria-hidden="true" /> installed</span>{/if}
                       <span class="muted">{k.size_mb} MB</span>
-                      <span class={["muted", k.score.split("/")[0] !== k.score.split("/")[1] && "fair"]} title="Strings read right on the test invoices">{k.score} read right</span>
+                      {#if k.score}<span class={["muted", k.score.split("/")[0] !== k.score.split("/")[1] && "fair"]} title="Strings read right on the test invoices">{k.score} read right</span>{/if}
                       {#if k.note}<span class="muted note">{k.note}</span>{/if}
                     </span>
                   </button>

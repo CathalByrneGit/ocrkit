@@ -43,6 +43,8 @@ Documents:
       -det/-rec/-dict ref      override one part of the model: local path or hf:owner/repo/path
       -norm -color -resize -words -blank   override how the recogniser is fed (default auto)
       -dpi 200                 PDF rasterisation resolution (needs pdftoppm or mutool)
+      -layout pleias           rebuild tables with Pleias-OCR's structure model
+                               (install: ocrkit models install PleIAs/Pleias-OCR -p 'rel2*')
       -preset fast|balanced|accurate   speed/accuracy trade-off
       -max-side 960 -box-thresh 0.6 -unclip 1.8 -min-conf 0.5   detector/recogniser tuning
       -review-below 0.8        flag extracted fields below this confidence
@@ -166,6 +168,7 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 	fs.StringVar(&st.RecResize, "resize", "", "fixed-width recognisers: auto|pad|stretch")
 	fs.StringVar(&st.Words, "words", "", "read word by word: auto|on|off")
 	fs.StringVar(&st.Blank, "blank", "", "CTC blank class: auto|first|last")
+	fs.StringVar(&st.Layout, "layout", "", "tables: builtin|pleias")
 	jsonl := fs.Bool("jsonl", false, "extract: write one JSON line per document (batch)")
 	table := fs.Int("table", -1, "csv: export only table N (0-based)")
 	files := parseInterleaved(fs, args)
@@ -356,11 +359,18 @@ func runModels(store *models.Store, args []string) error {
 	case "known":
 		fmt.Fprintln(tw, "REPO\tKIND\tSIZE\tREAD RIGHT\tNOTE")
 		for _, k := range models.KnownModels {
-			kind := "reads text"
-			if k.Kind == "detector" {
+			kind, score := "reads text", k.Score
+			switch k.Kind {
+			case "detector":
 				kind = "finds lines (-det)"
+			case "layout":
+				kind, score = "finds tables (-layout pleias)", "-"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\t%s\n", k.Repo, kind, k.SizeMB, k.Score, k.Note)
+			note := k.Note
+			if len(k.Patterns) > 0 {
+				note += "; install with -p '" + strings.Join(k.Patterns, "' -p '") + "'"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\t%s\n", k.Repo, kind, k.SizeMB, score, note)
 		}
 		fmt.Fprintf(tw, "\nchecked %s.\ninstall: ocrkit models install <repo>\n", models.KnownChecked)
 	case "info":

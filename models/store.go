@@ -21,6 +21,7 @@ import (
 
 	onnx "github.com/CathalByrneGit/goonnx"
 	"github.com/CathalByrneGit/ocrkit/hub"
+	"github.com/CathalByrneGit/ocrkit/layout/pleias"
 	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
@@ -63,6 +64,7 @@ type Store struct {
 
 	mu      sync.Mutex
 	engines map[string]*ocr.Engine
+	tables  *pleias.Model
 }
 
 // DefaultDir returns the cache location (override with OCRKIT_MODELS).

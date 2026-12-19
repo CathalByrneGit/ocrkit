@@ -753,7 +753,7 @@ func (m *model) settingsView() string {
 	for i, k := range knobs {
 		var v, dv string
 		if k.gets != nil {
-			v, dv = nz(*k.gets(&m.settings), "auto"), nz(*k.gets(&def), "auto")
+			v, dv = nz(*k.gets(&m.settings), k.unset()), nz(*k.gets(&def), k.unset())
 		} else if k.geti != nil {
 			v, dv = fmt.Sprint(*k.geti(&m.settings)), fmt.Sprint(*k.geti(&def))
 		} else {

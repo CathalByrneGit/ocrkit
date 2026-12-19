@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/CathalByrneGit/ocrkit/doc"
+	"github.com/CathalByrneGit/ocrkit/layout/pleias"
 	"github.com/CathalByrneGit/ocrkit/models"
 	"github.com/CathalByrneGit/ocrkit/ocr"
 )
@@ -40,11 +41,18 @@ type Result struct {
 // Process runs the full pipeline.
 func Process(store *models.Store, req Request) (*Result, error) {
 	start := time.Now()
+	st := req.Settings.withDefaults()
+	var tables *pleias.Model
+	if st.Layout == "pleias" { // before any OCR, so a missing model fails fast
+		var err error
+		if tables, err = store.TableModel(); err != nil {
+			return nil, err
+		}
+	}
 	eng, err := store.Engine(req.Spec)
 	if err != nil {
 		return nil, err
 	}
-	st := req.Settings.withDefaults()
 	if eng, err = eng.WithOptions(st.ocrOptions()); err != nil {
 		return nil, err
 	}
@@ -65,6 +73,15 @@ func Process(store *models.Store, req Request) (*Result, error) {
 	}
 	d := doc.Analyze(results)
 	d.Source = req.Name
+	if tables != nil {
+		for i := range d.Pages {
+			tb, err := tables.Tables(pages[i], results[i].Lines)
+			if err != nil {
+				return nil, fmt.Errorf("page %d: %w", i+1, err)
+			}
+			doc.MergeTables(&d.Pages[i], tb)
+		}
+	}
 	opt := doc.DefaultExtractOptions()
 	opt.DayFirst = req.DayFirst
 	opt.ReviewBelow = st.ReviewBelow
