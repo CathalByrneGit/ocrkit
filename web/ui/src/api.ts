@@ -7,6 +7,28 @@ export interface Info {
   offline: boolean;
   csv_kinds: string[];
   hub_url: string;
+  settings: Settings;
+  presets: Record<string, Partial<Settings>>;
+}
+
+export interface Settings {
+  max_side: number;
+  thresh: number;
+  box_thresh: number;
+  unclip_ratio: number;
+  min_confidence: number;
+  dpi: number;
+  review_below: number;
+}
+
+export interface FieldSource {
+  method: string;
+  raw: string;
+  page?: number;
+  bbox?: Rect;
+  line?: string;
+  confidence: number;
+  review?: boolean;
 }
 
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
@@ -15,7 +37,7 @@ export interface Page { width: number; height: number; preview: string; lines: L
 
 export interface Extraction {
   fields?: Record<string, unknown>;
-  sources?: Record<string, { method: string; raw: string; page?: number }>;
+  sources?: Record<string, FieldSource>;
   key_values: { key: string; value: string; page: number }[] | null;
   entities: { type: string; text: string; normalized?: unknown; page: number }[] | null;
   tables: string[][][] | null;
@@ -30,13 +52,25 @@ export interface ProcessResult {
   extraction: Extraction;
   csv: Record<string, string>;
   pages: Page[];
+  models: { det: string; rec: string; dict: string };
+  settings: Settings;
+  suggested_schema: string;
 }
 
 export interface Pack { Name: string; Covers: string; Status: string; SizeMB: number }
 export interface HubFile { path: string; size: number; sha256?: string }
 export interface ModelCheck { path: string; compatible: boolean; unsupported?: string[] }
 export interface Installed { repo: string; revision: string; files: HubFile[]; models: ModelCheck[] | null }
-export interface ModelsResponse { packs: Pack[]; installed: Installed[] | null; dir: string }
+export interface Choice {
+  ref: string;
+  repo: string;
+  path: string;
+  size: number;
+  role: "det" | "rec" | "dict" | "";
+  compatible: boolean;
+  unsupported?: string[];
+}
+export interface ModelsResponse { packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; dir: string }
 
 export interface HubModel {
   id: string;
@@ -46,6 +80,7 @@ export interface HubModel {
   pipeline_tag: string;
   lastModified: string;
   url: string;
+  used_storage: number;
 }
 export interface RepoFiles { revision: string; files: HubFile[]; url: string }
 
@@ -60,7 +95,13 @@ export const postJSON = <T>(path: string, body: unknown) =>
   api<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export function mb(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
   return bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+}
+
+/** Chip tone for a 0-1 confidence against the review threshold. */
+export function confTone(c: number, review: number): "success" | "warning" | "danger" {
+  return c >= review ? "success" : c >= review * 0.75 ? "warning" : "danger";
 }
 
 export function compact(n: number): string {

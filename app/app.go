@@ -19,6 +19,8 @@ type Request struct {
 	Spec     models.Spec
 	Schema   *doc.Schema // optional: schema-driven JSON extraction
 	DayFirst bool
+	// Settings, if set, override OCR and extraction settings for this run.
+	Settings *Settings
 	// Progress, if set, is called after each page.
 	Progress func(page, total int)
 }
@@ -30,6 +32,7 @@ type Result struct {
 	Text       string          `json:"text"`
 	Extraction *doc.Extraction `json:"extraction"`
 	Elapsed    time.Duration   `json:"elapsed_ns"`
+	Settings   Settings        `json:"settings"` // effective settings
 	Pages      []image.Image   `json:"-"`
 }
 
@@ -40,7 +43,9 @@ func Process(store *models.Store, req Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	pages, err := doc.Decode(req.Data)
+	st := req.Settings.withDefaults()
+	eng = eng.WithOptions(st.ocrOptions())
+	pages, err := doc.DecodeDPI(req.Data, st.DPI)
 	if err != nil {
 		return nil, err
 	}
@@ -59,12 +64,14 @@ func Process(store *models.Store, req Request) (*Result, error) {
 	d.Source = req.Name
 	opt := doc.DefaultExtractOptions()
 	opt.DayFirst = req.DayFirst
+	opt.ReviewBelow = st.ReviewBelow
 	return &Result{
 		Document:   d,
 		Markdown:   d.Markdown(),
 		Text:       d.Text(),
 		Extraction: doc.Extract(d, req.Schema, opt),
 		Elapsed:    time.Since(start),
+		Settings:   st,
 		Pages:      pages,
 	}, nil
 }

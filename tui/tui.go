@@ -97,7 +97,14 @@ type model struct {
 	viewKey    string // what the viewport currently shows
 
 	// models
-	modelSel int
+	modelSel       int
+	choices        []models.Choice
+	det, rec, dict string // picked models; empty means the language pack's
+
+	// advanced settings overlay
+	settings     app.Settings
+	settingsOpen bool
+	setSel       int
 
 	// hub
 	query    string
@@ -115,7 +122,9 @@ func newModel(store *models.Store, files []string) *model {
 		spin:  spinner.New(spinner.WithSpinner(spinner.Dot)),
 		input: in, view: viewport.New(),
 		files: map[string][]hub.File{}, filesErr: map[string]string{},
+		settings: app.DefaultSettings(),
 	}
+	m.choices = store.Choices()
 	for i, p := range models.Packs() {
 		if p.Name == "english" {
 			m.langIdx = i
@@ -175,6 +184,8 @@ func (m *model) nextJob() tea.Cmd {
 		}
 		d.status = stRunning
 		entry, lang, schema := d, m.lang(), m.schema
+		spec := models.Spec{Lang: lang, Det: m.det, Rec: m.rec, Dict: m.dict}
+		st := m.settings
 		m.busy = "OCR " + filepath.Base(d.path)
 		return tea.Batch(m.spin.Tick, func() tea.Msg {
 			data, err := os.ReadFile(expand(entry.path))
@@ -183,7 +194,7 @@ func (m *model) nextJob() tea.Cmd {
 			}
 			res, err := app.Process(m.store, app.Request{
 				Data: data, Name: filepath.Base(entry.path), Schema: schema, DayFirst: true,
-				Spec:     models.Spec{Lang: lang},
+				Spec: spec, Settings: &st,
 				Progress: func(p, n int) { entry.page, entry.pages = p, n },
 			})
 			return ocrDoneMsg{entry, res, err}
@@ -226,6 +237,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.nextJob()
 	case pullDoneMsg:
 		m.busy = ""
+		m.choices = m.store.Choices()
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
 		} else {
@@ -251,6 +263,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case installDoneMsg:
 		m.busy = ""
+		m.choices = m.store.Choices()
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
 			return m, nil
@@ -266,6 +279,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if m.modal != modalNone {
 			return m.updateModal(msg)
+		}
+		if m.settingsOpen {
+			return m.updateSettings(msg.String())
 		}
 		return m.updateKey(msg)
 	}
@@ -359,12 +375,18 @@ func (m *model) updateKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "1", "2", "3":
 		m.screen = screenID(key[0] - '1')
 		m.focusList = true
+		if m.screen == scrModels {
+			m.choices = m.store.Choices()
+		}
 		if m.screen == scrHub && len(m.hits) == 0 {
 			return m, m.openModal(modalSearch, m.query, "search ONNX models, e.g. paddleocr")
 		}
 		return m, nil
 	case "tab", "shift+tab":
 		m.focusList = !m.focusList
+		return m, nil
+	case "A":
+		m.settingsOpen = true
 		return m, nil
 	case "L":
 		m.langIdx = (m.langIdx + 1) % len(models.Packs())
@@ -469,11 +491,41 @@ func (m *model) keyDocs(key string, k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *model) keyModels(key string) (tea.Model, tea.Cmd) {
 	packs := models.Packs()
+	total := len(packs) + len(m.choices)
+	if key == "c" {
+		m.det, m.rec, m.dict = "", "", ""
+		m.status = "using the " + m.lang() + " language pack's models"
+		return m, nil
+	}
+	if m.modelSel >= len(packs) && (key == "enter" || key == "d" || key == "u") {
+		ch := m.choices[m.modelSel-len(packs)]
+		if !ch.Compatible {
+			m.errMsg = ch.Path + " uses operators goonnx does not support: " + strings.Join(ch.Unsupported, ", ")
+			return m, nil
+		}
+		role := ch.Role
+		if role == "" {
+			role = "rec"
+			if strings.HasSuffix(ch.Path, ".txt") {
+				role = "dict"
+			}
+		}
+		switch role {
+		case "det":
+			m.det = ch.Ref
+		case "rec":
+			m.rec = ch.Ref
+		default:
+			m.dict = ch.Ref
+		}
+		m.status = fmt.Sprintf("%s model: %s (R re-runs a document)", role, ch.Path)
+		return m, nil
+	}
 	switch key {
 	case "up", "k":
 		m.modelSel = max(0, m.modelSel-1)
 	case "down", "j":
-		m.modelSel = min(len(packs)-1, m.modelSel+1)
+		m.modelSel = min(total-1, m.modelSel+1)
 	case "enter", "d":
 		if m.busy != "" {
 			return m, nil
@@ -590,4 +642,74 @@ func complete(p string) string {
 		}
 	}
 	return prefix
+}
+
+// ---------- advanced settings ----------
+
+type knob struct {
+	label, help string
+	get         func(*app.Settings) *float64
+	geti        func(*app.Settings) *int
+	step        float64
+	min, max    float64
+}
+
+var knobs = []knob{
+	{label: "Detector size", help: "longest side fed to the detector; raise for small print", geti: func(s *app.Settings) *int { return &s.MaxSide }, step: 64, min: 320, max: 4096},
+	{label: "Pixel threshold", help: "text-probability cut-off; lower finds faint text", get: func(s *app.Settings) *float64 { return &s.Thresh }, step: 0.05, min: 0.05, max: 0.95},
+	{label: "Box threshold", help: "minimum box score; lower keeps more boxes", get: func(s *app.Settings) *float64 { return &s.BoxThresh }, step: 0.05, min: 0.05, max: 0.95},
+	{label: "Box expansion", help: "grow boxes before cropping; raise if edge characters drop", get: func(s *app.Settings) *float64 { return &s.UnclipRatio }, step: 0.1, min: 1, max: 4},
+	{label: "Min line confidence", help: "drop recognised lines below this", get: func(s *app.Settings) *float64 { return &s.MinConfidence }, step: 0.05, min: 0, max: 0.99},
+	{label: "PDF resolution (DPI)", help: "resolution PDF pages are rendered at", geti: func(s *app.Settings) *int { return &s.DPI }, step: 25, min: 72, max: 600},
+	{label: "Review below", help: "flag extracted fields under this confidence", get: func(s *app.Settings) *float64 { return &s.ReviewBelow }, step: 0.05, min: 0.1, max: 0.99},
+}
+
+var presetOrder = []string{"fast", "balanced", "accurate"}
+
+func (m *model) preset() string {
+	for _, name := range presetOrder {
+		if app.ResolvedPresets()[name] == m.settings {
+			return name
+		}
+	}
+	return "custom"
+}
+
+func (m *model) updateSettings(key string) (tea.Model, tea.Cmd) {
+	k := knobs[m.setSel]
+	adjust := func(dir float64) {
+		if k.geti != nil {
+			p := k.geti(&m.settings)
+			*p = int(min(max(float64(*p)+dir*k.step, k.min), k.max))
+		} else {
+			p := k.get(&m.settings)
+			*p = float64(int(min(max(*p+dir*k.step, k.min), k.max)*100+0.5)) / 100
+		}
+	}
+	switch key {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc", "enter", "A", "q":
+		m.settingsOpen = false
+		m.status = "settings: " + m.preset() + " (R re-runs a document)"
+	case "up", "k":
+		m.setSel = (m.setSel + len(knobs) - 1) % len(knobs)
+	case "down", "j":
+		m.setSel = (m.setSel + 1) % len(knobs)
+	case "left", "h", "-":
+		adjust(-1)
+	case "right", "l", "+", "=":
+		adjust(1)
+	case "p":
+		next := 0
+		for i, n := range presetOrder {
+			if n == m.preset() {
+				next = (i + 1) % len(presetOrder)
+			}
+		}
+		m.settings = app.ResolvedPresets()[presetOrder[next]]
+	case "r":
+		m.settings = app.DefaultSettings()
+	}
+	return m, nil
 }

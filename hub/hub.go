@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -64,6 +65,18 @@ type Model struct {
 	PipelineTag string    `json:"pipeline_tag"`
 	LastMod     time.Time `json:"lastModified"`
 	URL         string    `json:"url"` // model page on the Hub
+	// UsedStorage is the repo's storage on the Hub in bytes (all LFS
+	// files, including older revisions), or 0 if unknown.
+	UsedStorage int64 `json:"used_storage"`
+}
+
+// RepoSize returns a repo's storage on the Hub in bytes.
+func RepoSize(repo string) (int64, error) {
+	var v struct {
+		UsedStorage int64 `json:"usedStorage"`
+	}
+	err := getJSON(Endpoint()+"/api/models/"+repo+"?expand[]=usedStorage", &v)
+	return v.UsedStorage, err
 }
 
 // RepoURL is the web page of a model repository.
@@ -88,6 +101,19 @@ func Search(query string, onnxOnly bool, limit int) ([]Model, error) {
 	for i := range out {
 		out[i].URL = RepoURL(out[i].ID)
 	}
+	// The search API has no size field; ask each repo, a few at a time.
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for i := range out {
+		wg.Add(1)
+		go func(m *Model) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			m.UsedStorage, _ = RepoSize(m.ID)
+		}(&out[i])
+	}
+	wg.Wait()
 	return out, err
 }
 

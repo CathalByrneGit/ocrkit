@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Card, Checkbox, Chip, EmptyState, Notice, SearchInput, Spinner } from "@kenn-io/kit-ui";
-  import { ExternalLink, Download, Heart, PackagePlus } from "@lucide/svelte";
+  import { ExternalLink, Download, Heart, HardDrive, PackagePlus } from "@lucide/svelte";
   import type { HubModel, Info, Installed, RepoFiles } from "./api";
   import { api, compact, mb, postJSON } from "./api";
 
@@ -22,6 +22,10 @@
 
   const wanted = (p: string) => /\.(onnx|txt|json|ya?ml)$/i.test(p);
   const picked = $derived(Object.keys(chosen).filter((k) => chosen[k]));
+  const totalSize = $derived(files?.files.reduce((n, f) => n + f.size, 0) ?? 0);
+  const onnxFiles = $derived(files?.files.filter((f) => f.path.endsWith(".onnx")) ?? []);
+  const onnxCount = $derived(onnxFiles.length);
+  const onnxSize = $derived(onnxFiles.reduce((n, f) => n + f.size, 0));
   const pickedSize = $derived(files?.files.filter((f) => chosen[f.path]).reduce((n, f) => n + f.size, 0) ?? 0);
 
   async function search() {
@@ -98,6 +102,7 @@
                   {#if m.pipeline_tag}<Chip size="xs" tone="muted" uppercase={false}>{m.pipeline_tag}</Chip>{/if}
                   <span class="muted stat"><Download size={11} /> {compact(m.downloads)}</span>
                   <span class="muted stat"><Heart size={11} /> {m.likes}</span>
+                  {#if m.used_storage}<span class="muted stat" title="Storage on Hugging Face (all files and revisions)"><HardDrive size={11} /> {mb(m.used_storage)}</span>{/if}
                 </span>
               </button>
               <a class="ext open" href={m.url} target="_blank" rel="noopener" title="Open {m.id} on Hugging Face" aria-label="Open {m.id} on Hugging Face">
@@ -120,7 +125,7 @@
           </div>
           <div class="row">
             {#if selected.pipeline_tag}<Chip size="sm" tone="info" uppercase={false}>{selected.pipeline_tag}</Chip>{/if}
-            <span class="muted">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes · updated {new Date(selected.lastModified).toLocaleDateString()}</span>
+            <span class="muted">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes{selected.used_storage ? ` · ${mb(selected.used_storage)} on Hugging Face` : ""} · updated {new Date(selected.lastModified).toLocaleDateString()}</span>
           </div>
           {#if selected.tags?.length}
             <div class="row tags">
@@ -128,7 +133,8 @@
             </div>
           {/if}
 
-          <h3 class="section-title">Files {#if files}<span class="muted mono">@{files.revision.slice(0, 7)}</span>{/if}</h3>
+          <h3 class="section-title">Files {#if files}<span class="muted mono">@{files.revision.slice(0, 7)}</span>
+            <span class="muted totals">{files.files.length} files · {mb(totalSize)} · {onnxCount} ONNX ({mb(onnxSize)})</span>{/if}</h3>
           {#if filesError}
             <Notice tone="error" variant="inline" message={filesError} />
           {:else if !files}
@@ -190,4 +196,5 @@
   .files li { display: flex; align-items: center; gap: var(--space-2); padding: 3px 0; }
   .size { margin-left: auto; font-size: var(--font-size-xs); white-space: nowrap; }
   .hint { font-size: var(--font-size-xs); }
+  .totals { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: var(--space-2); }
 </style>

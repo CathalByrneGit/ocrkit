@@ -1,17 +1,27 @@
 <script lang="ts">
   import {
-    Button, Card, Checkbox, Chip, CodeBlock, CopyButton, Disclosure, EmptyState, Markdown,
-    Notice, SegmentedControl, SelectDropdown, Tabs, Table, TableHeaderCell,
+    Button, Card, Chip, CodeBlock, CopyButton, Disclosure, EmptyState, Markdown,
+    Notice, SegmentedControl, Tabs, Table, TableHeaderCell,
   } from "@kenn-io/kit-ui";
-  import { FileUp, Download, ScanText } from "@lucide/svelte";
-  import type { Info, ModelsResponse, ProcessResult } from "./api";
-  import { api } from "./api";
+  import { FileUp, Download, ScanText, LocateFixed } from "@lucide/svelte";
+  import type { Info, ModelsResponse, ProcessResult, Rect, Settings } from "./api";
+  import { api, confTone } from "./api";
+  import AdvancedSettings from "./AdvancedSettings.svelte";
+  import ModelPicker from "./ModelPicker.svelte";
+  import SchemaBuilder from "./SchemaBuilder.svelte";
+  import Citation from "./Citation.svelte";
 
   interface Props { info: Info | null; models: ModelsResponse | null; onmodels: () => void }
   let { info, models, onmodels }: Props = $props();
 
   let file = $state<File | null>(null);
   let lang = $state("english");
+  let det = $state("");
+  let rec = $state("");
+  let dict = $state("");
+  let settings = $state<Settings | null>(null);
+  let focus = $state<{ page: number; box: Rect; label: string } | null>(null);
+  let reviewOnly = $state(false);
   let schema = $state("");
   let mdy = $state(false);
   let busy = $state(false);
@@ -33,14 +43,11 @@
     { id: "csv", label: "CSV" },
   ];
 
-  const langOptions = $derived(
-    (models?.packs ?? []).map((p) => ({
-      value: p.Name,
-      label: p.Status ? p.Name : `${p.Name} — downloads ${p.SizeMB.toFixed(0)} MB`,
-      triggerLabel: p.Name,
-      indicator: p.Status ? { tone: "success" as const, title: "downloaded" } : undefined,
-    })),
-  );
+  // Settings start from the server's defaults once /api/info arrives.
+  $effect(() => {
+    if (info && !settings) settings = { ...info.settings };
+  });
+  const reviewBelow = $derived(result?.settings.review_below ?? settings?.review_below ?? 0.8);
 
   const output = $derived.by(() => {
     if (!result) return "";
@@ -61,6 +68,16 @@
 
   const lineCount = $derived(result?.pages.reduce((n, p) => n + (p.lines?.length ?? 0), 0) ?? 0);
   const fields = $derived(Object.entries(result?.extraction.fields ?? {}));
+  const needsReview = $derived(fields.filter(([k]) => result?.extraction.sources?.[k]?.review).map(([k]) => k));
+  const shownFields = $derived(reviewOnly ? fields.filter(([k]) => needsReview.includes(k)) : fields);
+
+  function locate(name: string) {
+    const src = result?.extraction.sources?.[name];
+    if (!src?.bbox || !src.page) return;
+    page = src.page - 1;
+    focus = { page: page, box: src.bbox, label: name };
+    document.querySelector(".preview")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   function pick(f: File | undefined | null) {
     if (!f) return;
@@ -75,11 +92,16 @@
     const fd = new FormData();
     fd.append("file", file);
     fd.append("lang", lang);
+    if (det) fd.append("det", det);
+    if (rec) fd.append("rec", rec);
+    if (dict) fd.append("dict", dict);
+    if (settings) fd.append("settings", JSON.stringify(settings));
     if (schema.trim()) fd.append("schema", schema);
     if (mdy) fd.append("mdy", "1");
     try {
       result = await api<ProcessResult>("/api/process", { method: "POST", body: fd });
       page = 0;
+      focus = null;
       if (schema.trim()) format = "extract";
       onmodels(); // a first run may have downloaded a language pack
     } catch (e) {
@@ -129,22 +151,11 @@
         </button>
         <input bind:this={input} type="file" hidden accept="image/*,.pdf" onchange={(e) => pick(e.currentTarget.files?.[0])} />
 
-        <div class="row">
-          <span class="muted label">Language</span>
-          <SelectDropdown value={lang} options={langOptions} onchange={(v) => (lang = v)} title="OCR language pack" />
-          <span class="spacer"></span>
-          <Checkbox bind:checked={mdy} label="US dates" />
-        </div>
-
-        <Disclosure title="Extraction schema" open={!!schema}>
-          <textarea
-            class="schema"
-            bind:value={schema}
-            spellcheck="false"
-            placeholder={'{"invoice_number": "string", "date": "date", "total": "money"}'}
-          ></textarea>
-          <p class="muted hint">A field map, <code>{'{"fields": {…}}'}</code> or a JSON Schema. Leave empty for key/values and entities only.</p>
-        </Disclosure>
+        <ModelPicker {models} bind:lang bind:det bind:rec bind:dict used={result?.models} />
+        <SchemaBuilder bind:schema suggestion={result?.suggested_schema ?? ""} />
+        {#if settings && info}
+          <AdvancedSettings bind:settings bind:mdy defaults={info.settings} presets={info.presets} />
+        {/if}
 
         <Button tone="info" surface="solid" busy={busy} busyLabel="Running OCR" disabled={!file} onclick={run}>
           <ScanText size={16} /> Run OCR
@@ -174,11 +185,15 @@
                 <rect
                   role="presentation"
                   x={l.bbox.x0} y={l.bbox.y0} width={l.bbox.x1 - l.bbox.x0} height={l.bbox.y1 - l.bbox.y0}
-                  class={[hover === i && "on"]}
+                  class={[hover === i && "on", l.confidence < reviewBelow && "low"]}
                   onmouseenter={() => (hover = i)}
                   onmouseleave={() => (hover = null)}
                 ><title>{l.text} ({(l.confidence * 100).toFixed(0)}%)</title></rect>
               {/each}
+              {#if focus && focus.page === page}
+                {@const b = focus.box}
+                <rect class="focus" x={b.x0 - 4} y={b.y0 - 4} width={b.x1 - b.x0 + 8} height={b.y1 - b.y0 + 8} rx="4"><title>{focus.label}</title></rect>
+              {/if}
             </svg>
           </div>
           {#if hover !== null && p.lines[hover]}
@@ -216,19 +231,47 @@
         {:else if format === "extract"}
           <div class="stack pad">
             {#if fields.length}
-              <h3 class="section-title">Fields</h3>
+              <div class="row">
+                <h3 class="section-title">Fields</h3>
+                <span class="spacer"></span>
+                {#if needsReview.length}
+                  <Chip size="sm" tone="warning" uppercase={false}>{needsReview.length} to review</Chip>
+                  <SegmentedControl ariaLabel="Show fields" value={reviewOnly ? "review" : "all"} onchange={(v) => (reviewOnly = v === "review")}
+                    options={[{ value: "all", label: "All" }, { value: "review", label: "Needs review" }]} />
+                {:else}
+                  <Chip size="sm" tone="success" uppercase={false}>all above {Math.round(reviewBelow * 100)}%</Chip>
+                {/if}
+              </div>
               <Table scroll="page">
                 {#snippet header()}
-                  <TableHeaderCell label="Field" /><TableHeaderCell label="Value" fill /><TableHeaderCell label="Found by" />
+                  <TableHeaderCell label="Field" /><TableHeaderCell label="Value" fill /><TableHeaderCell label="Source" /><TableHeaderCell label="Confidence" /><TableHeaderCell label="" />
                 {/snippet}
-                {#each fields as [k, v]}
-                  <tr>
+                {#each shownFields as [k, v]}
+                  {@const src = result.extraction.sources?.[k]}
+                  <tr class={[focus?.label === k && "focused"]}>
                     <td class="mono">{k}</td>
-                    <td>{fmtValue(v)}</td>
                     <td>
-                      {#if result.extraction.sources?.[k]}
-                        <Chip size="xs" tone="info" uppercase={false}>{result.extraction.sources[k].method.replace("_", " ")}</Chip>
-                      {:else}<Chip size="xs" tone="warning" uppercase={false}>not found</Chip>{/if}
+                      {fmtValue(v)}
+                      {#if src?.bbox && src.page && result.pages[src.page - 1]}
+                        <Citation page={result.pages[src.page - 1]} box={src.bbox} height={src.method === "table" ? 64 : 24} maxWidth={src.method === "table" ? 320 : 240} />
+                      {:else if src?.line && src.line !== src.raw}<div class="cite" title="OCR line">“{src.line}”</div>{/if}
+                    </td>
+                    <td>
+                      {#if src && src.method !== "missing"}
+                        <Chip size="xs" tone="info" uppercase={false} title={src.raw ? `raw: ${src.raw}` : undefined}>{src.method.replace("_", " ")}{src.page ? ` · p${src.page}` : ""}</Chip>
+                      {:else}<Chip size="xs" tone="danger" uppercase={false}>not found</Chip>{/if}
+                    </td>
+                    <td class="conf">
+                      {#if src && src.method !== "missing"}
+                        <Chip size="xs" tone={confTone(src.confidence, reviewBelow)} uppercase={false} title={src.review ? "below the review threshold" : undefined}>
+                          {Math.round(src.confidence * 100)}%{src.review ? " · review" : ""}
+                        </Chip>
+                      {/if}
+                    </td>
+                    <td>
+                      {#if src?.bbox}
+                        <button type="button" class="loc" onclick={() => locate(k)} title="Show where {k} was read" aria-label="Show where {k} was read"><LocateFixed size={14} /></button>
+                      {/if}
                     </td>
                   </tr>
                 {/each}
@@ -273,7 +316,6 @@
   .layout { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
   .side { position: sticky; top: var(--space-4); }
-  .label { font-size: var(--font-size-sm); }
   .drop {
     display: flex; flex-direction: column; align-items: center; gap: 6px; padding: var(--space-5) var(--space-3);
     border: 1.5px dashed var(--border-default); border-radius: var(--radius-lg); background: var(--bg-inset);
@@ -281,16 +323,18 @@
   }
   .drop:hover, .drop.drag { border-color: var(--accent-blue); color: var(--accent-blue); }
   .drop .muted { font-size: var(--font-size-xs); }
-  .schema {
-    width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; font-family: var(--font-mono); font-size: var(--font-size-xs);
-    background: var(--bg-inset); color: var(--text-primary); border: 1px solid var(--border-control, var(--border-default));
-    border-radius: var(--radius-md); padding: var(--space-2);
-  }
-  .hint { font-size: var(--font-size-xs); margin: 4px 0 0; }
   .preview { position: relative; line-height: 0; }
   .preview img { width: 100%; border-radius: var(--radius-sm); }
   .preview svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   .preview rect { fill: color-mix(in srgb, var(--accent-blue) 8%, transparent); stroke: var(--accent-blue); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .preview rect.low { stroke: var(--accent-amber); fill: color-mix(in srgb, var(--accent-amber) 10%, transparent); }
+  .preview rect.focus { fill: color-mix(in srgb, var(--accent-purple) 6%, transparent); stroke: var(--accent-purple); stroke-width: 3; animation: pulse 1.2s ease-out 2; }
+  @keyframes pulse { 0% { stroke-width: 6; } 100% { stroke-width: 3; } }
+  .cite { font-size: var(--font-size-xs); color: var(--text-muted); font-style: italic; margin-top: 2px; }
+  .conf { white-space: nowrap; }
+  .loc { background: none; border: 0; color: var(--accent-blue); cursor: pointer; padding: 2px; display: inline-flex; border-radius: var(--radius-sm); }
+  .loc:hover { background: var(--bg-surface-hover); }
+  tr.focused td { background: color-mix(in srgb, var(--accent-purple) 8%, transparent); }
   .preview rect.on { fill: color-mix(in srgb, var(--accent-blue) 28%, transparent); stroke-width: 2.5; }
   .hovered { margin: var(--space-2) 0 0; font-size: var(--font-size-sm); }
   :global(.output) { min-height: 70vh; overflow: hidden; }

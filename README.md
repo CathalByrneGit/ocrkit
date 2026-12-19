@@ -11,8 +11,49 @@ ocrkit extract -schema s.json a.pdf   # JSON fields
 ocrkit csv -what tables invoice.png   # CSV
 ocrkit tui *.png                      # terminal UI
 ocrkit serve                          # web UI on http://127.0.0.1:8080
-ocrkit models search paddleocr        # Hugging Face search, with links
+ocrkit models search paddleocr        # Hugging Face search, with sizes and links
+ocrkit schema sample.pdf > s.json     # suggest a schema from a sample
+ocrkit csv -what records -schema s.json -o out.csv docs/*.pdf   # batch, one row per document
+ocrkit mcp                            # MCP server for agents
 ```
+
+## Extraction you can check
+
+Inspired by hosted tools such as LlamaExtract, all of it runs locally:
+
+- **Citations.** Every extracted value records the page, a bounding box (word-level
+  where possible) and the OCR line it came from. The web UI shows a crop of
+  that region beside each value, and the locate button highlights it on the page.
+- **Confidence and review.** Each field's confidence combines OCR confidence with
+  how the value was found (`key_value` > `label` > `table` > `pattern` > `entity`).
+  Fields below the review threshold (default 0.8), and missing ones, are flagged.
+- **Suggest from a sample.** `ocrkit schema` or the web UI's "Suggest from document"
+  drafts a schema from the key/values and tables found. Edit it in the field builder
+  or as JSON.
+- **Batch.** `extract -jsonl` writes one JSON record per document. `csv -what records`
+  writes one row per document, plus `min_confidence` and `review` columns.
+- **Agents.** `ocrkit mcp` speaks the Model Context Protocol over stdio, with the tools
+  `parse_document`, `extract_fields`, `suggest_schema` and `list_models`.
+
+## Models and settings
+
+Models come from a language pack by default. To use models installed from
+Hugging Face, choose **Pick models** in the web UI, or select them on the TUI's
+Models screen (`enter`). Each slot (detection, recognition, dictionary) is set
+separately. On the CLI, use `-det/-rec/-dict hf:owner/repo/path`.
+
+**Advanced settings** apply per run, from the web UI's panel, the TUI's `A`
+overlay or CLI flags:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| preset | balanced | `fast` (736 px, 150 DPI), `balanced`, `accurate` (1600 px, 300 DPI, keeps fainter text) |
+| detector size `-max-side` | 960 | longest side fed to the detector; raise for small print |
+| pixel / box threshold | 0.3 / 0.6 | detection sensitivity |
+| box expansion `-unclip` | 1.8 | grow boxes before recognition |
+| min line confidence `-min-conf` | 0.5 | drop uncertain lines |
+| PDF DPI `-dpi` | 200 | PDF render resolution |
+| review below `-review-below` | 0.8 | flag low-confidence fields |
 
 ## Terminal UI
 

@@ -45,15 +45,23 @@ type FieldMatch struct {
 	Method string `json:"method"` // key_value, label, table, entity, pattern
 	Raw    string `json:"raw"`
 	Page   int    `json:"page,omitempty"`
+	// Citation: where on the page the value was read, so it can be checked.
+	BBox *ocr.Rect `json:"bbox,omitempty"`
+	Line string    `json:"line,omitempty"` // the OCR line the value came from
+	// Confidence combines OCR confidence with how the value was found.
+	Confidence float64 `json:"confidence"`
+	Review     bool    `json:"review,omitempty"` // below the review threshold
 }
 
 // ExtractOptions tunes extraction.
 type ExtractOptions struct {
 	DayFirst bool // interpret 03/04/2024 as 3 April (default true via DefaultExtractOptions)
+	// ReviewBelow flags fields whose confidence is under this value.
+	ReviewBelow float64
 }
 
 // DefaultExtractOptions returns the defaults.
-func DefaultExtractOptions() ExtractOptions { return ExtractOptions{DayFirst: true} }
+func DefaultExtractOptions() ExtractOptions { return ExtractOptions{DayFirst: true, ReviewBelow: 0.8} }
 
 // Extract runs automatic extraction and, when schema != nil, fills its fields.
 func Extract(d *Document, schema *Schema, opt ExtractOptions) *Extraction {
@@ -69,6 +77,7 @@ func Extract(d *Document, schema *Schema, opt ExtractOptions) *Extraction {
 	}
 	if schema != nil {
 		ex.Fields, ex.Sources = fillSchema(d, ex, schema, opt)
+		ground(d, ex, opt)
 	}
 	return ex
 }

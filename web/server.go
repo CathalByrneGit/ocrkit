@@ -82,6 +82,7 @@ func (s *server) info(w http.ResponseWriter, r *http.Request) {
 		"version": s.version, "goonnx": onnx.Version, "kernel": onnx.SIMD(),
 		"pdf": doc.PDFSupport(), "embedded": models.EmbeddedBuild, "offline": s.store.Offline,
 		"csv_kinds": doc.CSVKinds, "hub_url": hub.Endpoint(),
+		"settings": app.DefaultSettings(), "presets": app.ResolvedPresets(),
 	})
 }
 
@@ -116,8 +117,16 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var settings *app.Settings
+	if js := strings.TrimSpace(r.FormValue("settings")); js != "" {
+		settings = new(app.Settings)
+		if err := json.Unmarshal([]byte(js), settings); err != nil {
+			fail(w, 400, fmt.Errorf("settings: %w", err))
+			return
+		}
+	}
 	res, err := app.Process(s.store, app.Request{
-		Data: data, Name: hdr.Filename, Schema: schema, DayFirst: r.FormValue("mdy") != "1",
+		Data: data, Name: hdr.Filename, Schema: schema, DayFirst: r.FormValue("mdy") != "1", Settings: settings,
 		Spec: models.Spec{Lang: r.FormValue("lang"), Det: r.FormValue("det"), Rec: r.FormValue("rec"), Dict: r.FormValue("dict")},
 	})
 	if err != nil {
@@ -144,8 +153,13 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) {
 			Preview: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg)})
 	}
 	js, _ := res.Document.JSON(true)
+	spec := models.Spec{Lang: r.FormValue("lang"), Det: r.FormValue("det"), Rec: r.FormValue("rec"), Dict: r.FormValue("dict")}
+	det, rec, dict := spec.Describe()
 	writeJSON(w, 200, map[string]any{
-		"name": hdr.Filename, "elapsed_ms": res.Elapsed.Milliseconds(),
+		"models":           map[string]string{"det": det, "rec": rec, "dict": dict},
+		"settings":         res.Settings,
+		"suggested_schema": string(doc.SchemaJSON(doc.SuggestSchema(res.Document, res.Extraction, r.FormValue("mdy") != "1"))),
+		"name":             hdr.Filename, "elapsed_ms": res.Elapsed.Milliseconds(),
 		"markdown": res.Markdown, "text": res.Text, "json": string(js),
 		"extraction": res.Extraction, "csv": csvs, "pages": pages,
 	})
@@ -164,7 +178,7 @@ func (s *server) listModels(w http.ResponseWriter, r *http.Request) {
 		}
 		ps = append(ps, packView{p.Name, p.Covers, st, p.SizeMB()})
 	}
-	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "dir": models.DefaultDir()})
+	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "choices": s.store.Choices(), "dir": models.DefaultDir()})
 }
 
 func (s *server) pull(w http.ResponseWriter, r *http.Request) {

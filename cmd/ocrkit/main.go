@@ -17,6 +17,7 @@ import (
 	"github.com/ocrkit/ocrkit/app"
 	"github.com/ocrkit/ocrkit/doc"
 	"github.com/ocrkit/ocrkit/hub"
+	"github.com/ocrkit/ocrkit/mcp"
 	"github.com/ocrkit/ocrkit/models"
 	"github.com/ocrkit/ocrkit/tui"
 	"github.com/ocrkit/ocrkit/web"
@@ -31,17 +32,25 @@ Documents:
   ocrkit md      <file>...     Markdown (headings, paragraphs, lists, tables)
   ocrkit json    <file>...     full structured JSON (pages, blocks, lines, words, boxes)
   ocrkit extract <file>...     key/values, entities, tables (+ -schema fields.json)
-  ocrkit csv     <file>...     CSV export: -what tables|lines|kv|entities|fields  [-table N]
+  ocrkit csv     <file>...     CSV export: -what tables|lines|kv|entities|fields|records  [-table N]
+  ocrkit schema  <sample>      suggest an extraction schema from a sample document
+      batch: ocrkit extract -schema s.json -jsonl -o out.jsonl docs/*.pdf
+             ocrkit csv -what records -schema s.json -o out.csv docs/*.pdf  (one row per document)
       -lang english            language pack (see: ocrkit models list)
       -o path                  output file, or directory when several inputs
       -schema file.json        fields to extract (extract command)
       -mdy                     parse ambiguous dates as month/day (default day/month)
       -det/-rec/-dict ref      custom models: local path or hf:owner/repo/path
       -dpi 200                 PDF rasterisation resolution (needs pdftoppm or mutool)
+      -preset fast|balanced|accurate   speed/accuracy trade-off
+      -max-side 960 -box-thresh 0.6 -unclip 1.8 -min-conf 0.5   detector/recogniser tuning
+      -review-below 0.8        flag extracted fields below this confidence
 
 Apps:
   ocrkit tui [file]            terminal UI
   ocrkit serve [-addr 127.0.0.1:8080]   web app
+  ocrkit mcp                   MCP server on stdio (tools: parse_document, extract_fields,
+                               suggest_schema, list_models) for agents and assistants
 
 Models:
   ocrkit models list                       language packs + installed Hub repos
@@ -77,7 +86,7 @@ func main() {
 	}
 	var err error
 	switch cmd := args[0]; cmd {
-	case "text", "md", "markdown", "json", "extract", "ocr", "csv":
+	case "text", "md", "markdown", "json", "extract", "ocr", "csv", "schema":
 		err = runDocs(store, cmd, args[1:])
 	case "serve", "web":
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
@@ -87,6 +96,9 @@ func main() {
 	case "tui":
 		store.Log = nil
 		err = tui.Run(store, args[1:]...)
+	case "mcp":
+		store.Log = nil // stdout carries the protocol
+		err = mcp.Serve(store, version)
 	case "models", "model":
 		err = runModels(store, args[1:])
 	case "version":
@@ -137,13 +149,45 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 	fs.StringVar(&c.dict, "dict", "", "recognition dictionary ref")
 	fs.BoolVar(&c.mdy, "mdy", false, "month/day/year dates")
 	fs.IntVar(&c.dpi, "dpi", 200, "PDF render DPI")
-	what := fs.String("what", "tables", "csv: tables|lines|kv|entities|fields")
+	what := fs.String("what", "tables", "csv: tables|lines|kv|entities|fields|records")
+	preset := fs.String("preset", "", "settings preset: fast|balanced|accurate")
+	var st app.Settings
+	fs.IntVar(&st.MaxSide, "max-side", 0, "detector input size (default 960; raise for small text)")
+	fs.Float64Var(&st.BoxThresh, "box-thresh", 0, "minimum detection box score (default 0.6)")
+	fs.Float64Var(&st.UnclipRatio, "unclip", 0, "box expansion ratio (default 1.8)")
+	fs.Float64Var(&st.MinConfidence, "min-conf", 0, "drop lines below this recognition confidence (default 0.5)")
+	fs.Float64Var(&st.ReviewBelow, "review-below", 0, "flag extracted fields below this confidence (default 0.8)")
+	jsonl := fs.Bool("jsonl", false, "extract: write one JSON line per document (batch)")
 	table := fs.Int("table", -1, "csv: export only table N (0-based)")
 	files := parseInterleaved(fs, args)
 	if len(files) == 0 {
 		return fmt.Errorf("no input files")
 	}
 	doc.PDFDPI = c.dpi
+	if *preset != "" {
+		p, ok := app.Presets[*preset]
+		if !ok {
+			return fmt.Errorf("unknown preset %q (fast, balanced, accurate)", *preset)
+		}
+		// Explicit flags win over the preset.
+		for _, kv := range []struct {
+			dst *int
+			src int
+		}{{&st.MaxSide, p.MaxSide}} {
+			if *kv.dst == 0 {
+				*kv.dst = kv.src
+			}
+		}
+		for _, kv := range []struct{ dst, src *float64 }{{&st.BoxThresh, &p.BoxThresh}, {&st.UnclipRatio, &p.UnclipRatio}, {&st.MinConfidence, &p.MinConfidence}} {
+			if *kv.dst == 0 {
+				*kv.dst = *kv.src
+			}
+		}
+		if p.DPI != 0 && !flagSet(fs, "dpi") {
+			c.dpi = p.DPI
+		}
+	}
+	st.DPI = c.dpi
 	var schema *doc.Schema
 	if c.schema != "" {
 		b, err := os.ReadFile(c.schema)
@@ -157,9 +201,21 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 			cmd = "extract"
 		}
 	}
-	ext := map[string]string{"text": ".txt", "md": ".md", "markdown": ".md", "json": ".json", "extract": ".extract.json", "ocr": ".txt", "csv": ".csv"}[cmd]
+	ext := map[string]string{"text": ".txt", "md": ".md", "markdown": ".md", "json": ".json", "extract": ".extract.json", "ocr": ".txt", "csv": ".csv", "schema": ".schema.json"}[cmd]
 	multi := len(files) > 1
-	if multi && c.out != "" {
+	// Batch outputs: one stream for every document.
+	batch := (cmd == "extract" && *jsonl) || (cmd == "csv" && *what == doc.CSVRecords)
+	var records []doc.Record
+	var stream *os.File = os.Stdout
+	if batch && c.out != "" {
+		f, err := os.Create(c.out)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		stream = f
+	}
+	if multi && c.out != "" && !batch {
 		if err := os.MkdirAll(c.out, 0o755); err != nil {
 			return err
 		}
@@ -172,7 +228,8 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 		start := time.Now()
 		res, err := app.Process(store, app.Request{
 			Data: data, Name: filepath.Base(f), Schema: schema, DayFirst: !c.mdy,
-			Spec: models.Spec{Lang: c.lang, Det: c.det, Rec: c.rec, Dict: c.dict},
+			Spec:     models.Spec{Lang: c.lang, Det: c.det, Rec: c.rec, Dict: c.dict},
+			Settings: &st,
 			Progress: func(p, n int) {
 				if n > 1 {
 					fmt.Fprintf(os.Stderr, "\r%s: page %d/%d", f, p, n)
@@ -182,8 +239,21 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
+		fmt.Fprintf(os.Stderr, "\r%s: %d page(s), %d lines in %v\n", f, len(res.Document.Pages), res.Document.LineCount(), time.Since(start).Round(time.Millisecond))
+		if batch {
+			rec := doc.NewRecord(f, res.Extraction)
+			if *jsonl {
+				b, _ := json.Marshal(rec)
+				stream.Write(append(b, '\n'))
+			} else {
+				records = append(records, rec)
+			}
+			continue
+		}
 		var out []byte
 		switch cmd {
+		case "schema":
+			out = doc.SchemaJSON(doc.SuggestSchema(res.Document, res.Extraction, !c.mdy))
 		case "text", "ocr":
 			out = []byte(res.Text)
 		case "md", "markdown":
@@ -199,7 +269,6 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 				return fmt.Errorf("%s: %w", f, err)
 			}
 		}
-		fmt.Fprintf(os.Stderr, "\r%s: %d page(s), %d lines in %v\n", f, len(res.Document.Pages), res.Document.LineCount(), time.Since(start).Round(time.Millisecond))
 		switch {
 		case c.out == "":
 			if multi {
@@ -217,7 +286,20 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 			}
 		}
 	}
+	if records != nil {
+		b, err := doc.RecordsCSV(records)
+		if err != nil {
+			return err
+		}
+		stream.Write(b)
+	}
 	return nil
+}
+
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }
 
 func runModels(store *models.Store, args []string) error {
@@ -277,9 +359,9 @@ func runModels(store *models.Store, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(tw, "REPO\tDOWNLOADS\tLIKES\tTASK\tUPDATED\tURL")
+		fmt.Fprintln(tw, "REPO\tDOWNLOADS\tLIKES\tSIZE\tTASK\tUPDATED\tURL")
 		for _, m := range res {
-			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\t%s\t%s\n", m.ID, m.Downloads, m.Likes, m.PipelineTag, m.LastMod.Format("2006-01-02"), m.URL)
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\t%s\t%s\t%s\n", m.ID, m.Downloads, m.Likes, sizeOrDash(m.UsedStorage), m.PipelineTag, m.LastMod.Format("2006-01-02"), m.URL)
 		}
 	case "files":
 		if len(args) < 2 {
@@ -383,3 +465,15 @@ type multiFlag []string
 
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(s string) error { *m = append(*m, s); return nil }
+
+func sizeOrDash(n int64) string {
+	switch {
+	case n <= 0:
+		return "-"
+	case n >= 1e9:
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	case n >= 1e6:
+		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%d kB", (n+500)/1000)
+}

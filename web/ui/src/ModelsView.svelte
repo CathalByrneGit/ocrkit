@@ -66,7 +66,7 @@
     {/snippet}
   </Card>
 
-  <Card level="raised" title="Installed from Hugging Face">
+  <Card level="raised" title="Installed from Hugging Face" meta="choose them under Process › Models › Pick models">
     {#if !models?.installed?.length}
       <EmptyState title="Nothing installed yet" description="Search the Hugging Face tab for ONNX models and install them here." />
     {:else}
@@ -87,8 +87,10 @@
             <ul class="files">
               {#each inst.files as f}
                 {@const check = inst.models?.find((m) => m.path === f.path)}
+                {@const role = models?.choices?.find((c) => c.repo === inst.repo && c.path === f.path)?.role}
                 <li>
                   <code>{f.path}</code> <span class="muted">{mb(f.size)}</span>
+                  {#if role}<Chip size="xs" tone="neutral" uppercase={false} title="Selectable as the {role} model under Process › Pick models">{role}</Chip>{/if}
                   {#if check && !check.compatible}<span class="bad">unsupported: {check.unsupported?.join(", ")}</span>{/if}
                 </li>
               {/each}

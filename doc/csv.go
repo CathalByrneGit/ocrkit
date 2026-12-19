@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // CSV kinds.
@@ -14,7 +15,9 @@ const (
 	CSVLines    = "lines"    // page,line,text,confidence,x0,y0,x1,y1
 	CSVKV       = "kv"       // page,key,value
 	CSVEntities = "entities" // page,type,text,normalized
-	CSVFields   = "fields"   // field,value,method,raw (schema extraction); arrays flattened per row
+	CSVFields   = "fields"   // field,value,method,raw,page,confidence,review (schema extraction); arrays flattened per row
+	// CSVRecords is a batch kind: one row per document, one column per field.
+	CSVRecords = "records"
 )
 
 // CSVKinds lists accepted kinds.
@@ -72,7 +75,7 @@ func CSV(d *Document, ex *Extraction, kind string, table int) ([]byte, error) {
 			names = append(names, k)
 		}
 		sort.Strings(names)
-		w.Write([]string{"field", "value", "method", "raw"})
+		w.Write([]string{"field", "value", "method", "raw", "page", "confidence", "review"})
 		for _, k := range names {
 			v := ex.Fields[k]
 			if rows, ok := v.([]map[string]any); ok {
@@ -84,13 +87,23 @@ func CSV(d *Document, ex *Extraction, kind string, table int) ([]byte, error) {
 					}
 					sort.Strings(keys)
 					for _, kk := range keys {
-						w.Write([]string{fmt.Sprintf("%s[%d].%s", k, i, kk), jsonish(r[kk]), "table", ""})
+						w.Write([]string{fmt.Sprintf("%s[%d].%s", k, i, kk), jsonish(r[kk]), "table", "", "", "", ""})
 					}
 				}
 				continue
 			}
 			src := ex.Sources[k]
-			w.Write([]string{k, jsonish(v), src.Method, src.Raw})
+			page, conf, review := "", "", ""
+			if src.Page > 0 {
+				page = fmt.Sprint(src.Page)
+			}
+			if src.Method != "" && src.Method != "missing" {
+				conf = fmt.Sprintf("%.2f", src.Confidence)
+			}
+			if src.Review {
+				review = "yes"
+			}
+			w.Write([]string{k, jsonish(v), src.Method, src.Raw, page, conf, review})
 		}
 	default:
 		return nil, fmt.Errorf("unknown CSV kind %q (want one of %v)", kind, CSVKinds)
@@ -124,4 +137,67 @@ func jsonish(v any) string {
 	}
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// Record is one document's extraction in a batch.
+type Record struct {
+	File       string                `json:"file"`
+	Fields     map[string]any        `json:"fields"`
+	Confidence map[string]float64    `json:"confidence,omitempty"`
+	Review     []string              `json:"review,omitempty"` // fields to check
+	Sources    map[string]FieldMatch `json:"sources,omitempty"`
+}
+
+// NewRecord summarises an extraction for batch output.
+func NewRecord(file string, ex *Extraction) Record {
+	r := Record{File: file, Fields: ex.Fields, Sources: ex.Sources, Confidence: map[string]float64{}}
+	if r.Fields == nil {
+		r.Fields = map[string]any{}
+	}
+	for k, m := range ex.Sources {
+		if m.Method != "missing" {
+			r.Confidence[k] = m.Confidence
+		}
+		if m.Review {
+			r.Review = append(r.Review, k)
+		}
+	}
+	sort.Strings(r.Review)
+	return r
+}
+
+// RecordsCSV writes one row per document with a column per scalar field
+// (arrays as JSON), plus min_confidence and review columns.
+func RecordsCSV(recs []Record) ([]byte, error) {
+	seen := map[string]bool{}
+	var names []string
+	for _, r := range recs {
+		for k := range r.Fields {
+			if !seen[k] {
+				seen[k] = true
+				names = append(names, k)
+			}
+		}
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	w.Write(append(append([]string{"file"}, names...), "min_confidence", "review"))
+	for _, r := range recs {
+		row := []string{r.File}
+		minConf := 1.0
+		for _, k := range names {
+			row = append(row, jsonish(r.Fields[k]))
+			if c, ok := r.Confidence[k]; ok && c < minConf {
+				minConf = c
+			}
+		}
+		if len(r.Confidence) == 0 {
+			minConf = 0
+		}
+		row = append(row, fmt.Sprintf("%.2f", minConf), strings.Join(r.Review, " "))
+		w.Write(row)
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
 }

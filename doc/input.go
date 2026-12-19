@@ -35,9 +35,15 @@ func LoadFile(path string) ([]image.Image, error) {
 }
 
 // Decode turns image/PDF bytes into page images.
-func Decode(data []byte) ([]image.Image, error) {
+func Decode(data []byte) ([]image.Image, error) { return DecodeDPI(data, 0) }
+
+// DecodeDPI is Decode with a PDF resolution (0 means PDFDPI).
+func DecodeDPI(data []byte, dpi int) ([]image.Image, error) {
 	if bytes.HasPrefix(data, []byte("%PDF")) {
-		return renderPDF(data)
+		if dpi <= 0 {
+			dpi = PDFDPI
+		}
+		return renderPDF(data, dpi)
 	}
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -61,7 +67,7 @@ func PDFSupport() string {
 	return ""
 }
 
-func renderPDF(data []byte) ([]image.Image, error) {
+func renderPDF(data []byte, resolution int) ([]image.Image, error) {
 	tool := PDFSupport()
 	if tool == "" {
 		return nil, errors.New("PDF input needs `pdftoppm` (poppler-utils) or `mutool` (mupdf-tools) on PATH; alternatively convert pages to images first")
@@ -76,7 +82,7 @@ func renderPDF(data []byte) ([]image.Image, error) {
 		return nil, err
 	}
 	var cmd *exec.Cmd
-	dpi := fmt.Sprint(PDFDPI)
+	dpi := fmt.Sprint(resolution)
 	if tool == "pdftoppm" {
 		cmd = exec.Command("pdftoppm", "-r", dpi, "-png", in, filepath.Join(dir, "page"))
 	} else {

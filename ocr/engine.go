@@ -82,6 +82,24 @@ func New(ms ModelSet, opts Options) (*Engine, error) {
 	}, nil
 }
 
+// WithOptions returns an engine that shares e's loaded models but uses
+// different detection settings and drop score. It is cheap: no model is
+// reloaded, so settings can change per request.
+func (e *Engine) WithOptions(o Options) *Engine {
+	if o.DropScore == 0 {
+		o.DropScore = e.opts.DropScore
+	}
+	o.Rec = e.opts.Rec
+	return &Engine{det: NewDetector(e.det.model, o.Det), rec: e.rec, opts: o}
+}
+
+// Options returns the engine's effective options.
+func (e *Engine) Options() Options {
+	o := e.opts
+	o.Det = e.det.opts
+	return o
+}
+
 // Process runs detection + recognition on an image.
 func (e *Engine) Process(img image.Image) (*Result, error) {
 	return e.ProcessRGB(FromImage(img))

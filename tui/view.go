@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,6 +18,7 @@ import (
 	"go.kenn.io/kit/tui/splitlayout"
 	"go.kenn.io/kit/tui/termtext"
 
+	"github.com/ocrkit/ocrkit/app"
 	"github.com/ocrkit/ocrkit/doc"
 	"github.com/ocrkit/ocrkit/hub"
 	"github.com/ocrkit/ocrkit/models"
@@ -52,6 +55,8 @@ func (m *model) render() string {
 	out := lipgloss.JoinVertical(lipgloss.Left, m.titleBar(), body, m.infoBar(), footer)
 	if m.modal != modalNone {
 		out = screen.OverlayCentered(out, m.modalView(), m.w, m.h)
+	} else if m.settingsOpen {
+		out = screen.OverlayCentered(out, m.settingsView(), m.w, m.h)
 	}
 	return out
 }
@@ -97,7 +102,11 @@ func (m *model) titleBar() string {
 		}
 	}
 	left := strings.Join(parts, " ")
-	right := m.th.fg(m.th.muted).Render(fmt.Sprintf("lang %s · goonnx %s · %s ", m.lang(), onnx.Version, onnx.SIMD()))
+	using := "lang " + m.lang()
+	if m.det != "" || m.rec != "" || m.dict != "" {
+		using += "+picked"
+	}
+	right := m.th.fg(m.th.muted).Render(fmt.Sprintf("%s · %s · goonnx %s · %s ", using, m.preset(), onnx.Version, onnx.SIMD()))
 	gap := m.w - screen.Width(left) - screen.Width(right)
 	if gap < 1 {
 		return screen.Truncate(left, m.w)
@@ -129,13 +138,17 @@ func (m *model) progress() string {
 
 func (m *model) footer() string {
 	k := func(key, desc string) helplayout.HelpItem { return helplayout.HelpItem{Key: key, Description: desc} }
-	nav := []helplayout.HelpItem{k("1-3", "screens"), k("tab", "focus"), k("j/k", "move"), k("L", "language"), k("q", "quit")}
+	nav := []helplayout.HelpItem{k("1-3", "screens"), k("tab", "focus"), k("j/k", "move"), k("L", "language"), k("A", "settings"), k("q", "quit")}
 	var act []helplayout.HelpItem
 	switch m.screen {
 	case scrDocs:
 		act = []helplayout.HelpItem{k("o", "open"), k("[ ]", "format"), k("v", "csv kind"), k("r", "raw"), k("s", "save"), k("y", "copy"), k("S", "schema"), k("R", "re-run"), k("x", "remove")}
 	case scrModels:
-		act = []helplayout.HelpItem{k("enter", "download"), k("u", "use language")}
+		if m.modelSel >= len(models.Packs()) {
+			act = []helplayout.HelpItem{k("enter", "use this model"), k("c", "back to pack models")}
+		} else {
+			act = []helplayout.HelpItem{k("enter", "download"), k("u", "use language"), k("c", "clear picked models")}
+		}
 	case scrHub:
 		act = []helplayout.HelpItem{k("/", "search"), k("i", "install")}
 	}
@@ -155,7 +168,7 @@ func (m *model) panes(g splitlayout.Geom) (string, []string, string, []string) {
 	}
 	switch m.screen {
 	case scrModels:
-		return "Language packs", m.modelList(listW, listH), "Details", m.modelDetail(detW)
+		return "Models", m.modelList(listW, listH), "Details", m.modelDetail(detW)
 	case scrHub:
 		t := "Results"
 		if m.query != "" {
@@ -281,6 +294,9 @@ func (m *model) docDetail(w, h int) []string {
 }
 
 func (m *model) contentLines(d *docEntry, w int) []string {
+	if m.format == 3 && !m.raw {
+		return m.extractLines(d, w)
+	}
 	text := m.output(d)
 	if m.format == 0 && !m.raw {
 		bg := m.th.codeBG
@@ -307,8 +323,28 @@ func orDash(s string) string {
 func (m *model) modelList(w, h int) []string {
 	packs := models.Packs()
 	var out []string
-	a, b := window(m.modelSel, len(packs), h)
+	a, b := window(m.modelSel, len(packs)+len(m.choices), h-1)
 	for i := a; i < b; i++ {
+		if i >= len(packs) {
+			if i == len(packs) {
+				out = append(out, m.th.bold(m.th.muted).Render(" installed models"))
+			}
+			ch := m.choices[i-len(packs)]
+			role := ch.Role
+			if role == "" {
+				role = "?"
+			}
+			name := termtext.Truncate(termtext.SanitizeLine(lastParts(ch.Path, 2)), max(4, w-14), "…")
+			if ch.Ref == m.det || ch.Ref == m.rec || ch.Ref == m.dict {
+				name += " ●"
+			}
+			meta := m.th.fg(m.th.purple).Render(fmt.Sprintf("%-4s", role)) + " " + humanSize(ch.Size)
+			if !ch.Compatible {
+				meta = m.th.fg(m.th.danger).Render("unsupported")
+			}
+			out = append(out, m.row(i == m.modelSel, name, meta, w))
+			continue
+		}
 		p := packs[i]
 		ok, _ := m.store.PackStatus(p.Name)
 		meta := fmt.Sprintf("%.0f MB", p.SizeMB())
@@ -324,7 +360,52 @@ func (m *model) modelList(w, h int) []string {
 	return out
 }
 
+func lastParts(p string, n int) string {
+	parts := strings.Split(p, "/")
+	if len(parts) > n {
+		parts = parts[len(parts)-n:]
+	}
+	return strings.Join(parts, "/")
+}
+
+// pipeline lists the models the next run will use.
+func (m *model) pipeline() []string {
+	det, rec, dict := models.Spec{Lang: m.lang(), Det: m.det, Rec: m.rec, Dict: m.dict}.Describe()
+	lbl := m.th.fg(m.th.muted)
+	tag := func(custom string) string {
+		if custom != "" {
+			return m.th.fg(m.th.purple).Render(" picked")
+		}
+		return lbl.Render(" pack")
+	}
+	return []string{
+		m.th.bold(m.th.text).Render(" Next run uses"),
+		lbl.Render(" detection   ") + strings.TrimPrefix(det, "hf:") + tag(m.det),
+		lbl.Render(" recognition ") + strings.TrimPrefix(rec, "hf:") + tag(m.rec),
+		lbl.Render(" dictionary  ") + strings.TrimPrefix(dict, "hf:") + tag(m.dict),
+		lbl.Render(" settings    ") + m.preset() + lbl.Render("  (A to change)"),
+		"",
+	}
+}
+
 func (m *model) modelDetail(w int) []string {
+	if m.modelSel >= len(models.Packs()) && m.modelSel-len(models.Packs()) < len(m.choices) {
+		ch := m.choices[m.modelSel-len(models.Packs())]
+		lbl := m.th.fg(m.th.muted)
+		out := append(m.pipeline(),
+			m.th.bold(m.th.text).Render(" "+termtext.SanitizeLine(ch.Path)),
+			" "+m.link(ch.Repo, hub.RepoURL(ch.Repo)+"/blob/main/"+ch.Path),
+			"",
+			lbl.Render(" size       ")+humanSize(ch.Size),
+			lbl.Render(" role       ")+orDash(ch.Role)+lbl.Render("  (guessed from the file name)"),
+		)
+		if ch.Compatible {
+			out = append(out, lbl.Render(" goonnx     ")+m.th.fg(m.th.success).Render("all operators supported"))
+		} else {
+			out = append(out, lbl.Render(" goonnx     ")+m.th.fg(m.th.danger).Render("unsupported: "+strings.Join(ch.Unsupported, ", ")))
+		}
+		return append(out, "", lbl.Render(" enter uses it for its role; a recognition model needs its own dictionary."))
+	}
 	p := models.Packs()[m.modelSel]
 	ok, where := m.store.PackStatus(p.Name)
 	state := m.th.fg(m.th.warning).Render("not downloaded — press enter")
@@ -332,12 +413,11 @@ func (m *model) modelDetail(w int) []string {
 		state = m.th.fg(m.th.success).Render("ready") + m.th.fg(m.th.muted).Render(" ("+where+")")
 	}
 	lbl := m.th.fg(m.th.muted)
-	out := []string{
-		m.th.bold(m.th.text).Render(" " + p.Name),
+	out := append(m.pipeline(),
+		m.th.bold(m.th.text).Render(" "+p.Name),
 		"",
-		lbl.Render(" status    ") + state,
-		lbl.Render(" size      ") + fmt.Sprintf("%.1f MB recognizer + shared detector", p.SizeMB()),
-	}
+		lbl.Render(" status    ")+state,
+		lbl.Render(" size      ")+fmt.Sprintf("%.1f MB recognizer + shared detector", p.SizeMB()))
 	for _, r := range p.Files() {
 		out = append(out, lbl.Render(" file      ")+m.link(r.String(), hub.RepoURL(r.Repo)+"/blob/"+orMain(r.Rev)+"/"+r.Path))
 	}
@@ -381,8 +461,12 @@ func (m *model) hubList(w, h int) []string {
 	a, b := window(m.hitSel, len(m.hits), h)
 	for i := a; i < b; i++ {
 		hit := m.hits[i]
-		name := termtext.Truncate(termtext.SanitizeLine(hit.ID), max(4, w-10), "…")
-		out = append(out, m.row(i == m.hitSel, name, "↓"+short(hit.Downloads), w))
+		name := termtext.Truncate(termtext.SanitizeLine(hit.ID), max(4, w-18), "…")
+		meta := "↓" + short(hit.Downloads)
+		if hit.UsedStorage > 0 {
+			meta = sizeOrUnknown(hit.UsedStorage) + " " + meta
+		}
+		out = append(out, m.row(i == m.hitSel, name, meta, w))
 	}
 	return out
 }
@@ -407,7 +491,7 @@ func (m *model) hubDetail(w int) []string {
 		" " + m.th.bold(m.th.text).Render(termtext.SanitizeLine(hit.ID)),
 		" " + m.link(hit.URL, hit.URL),
 		"",
-		lbl.Render(" downloads ") + fmt.Sprint(hit.Downloads) + lbl.Render("   likes ") + fmt.Sprint(hit.Likes),
+		lbl.Render(" downloads ") + fmt.Sprint(hit.Downloads) + lbl.Render("   likes ") + fmt.Sprint(hit.Likes) + lbl.Render("   size ") + sizeOrUnknown(hit.UsedStorage),
 		lbl.Render(" task      ") + orDash(hit.PipelineTag),
 		lbl.Render(" updated   ") + hit.LastMod.Format("2006-01-02"),
 	}
@@ -467,4 +551,148 @@ func humanSize(n int64) string {
 		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
 	}
 	return fmt.Sprintf("%d kB", max(1, (n+500)/1000))
+}
+
+// ---------- extract summary ----------
+
+// extractLines renders schema fields with source, confidence and review
+// flags, then key/values and entities; r shows the raw JSON.
+func (m *model) extractLines(d *docEntry, w int) []string {
+	ex := d.res.Extraction
+	lbl := m.th.fg(m.th.muted)
+	review := d.res.Settings.ReviewBelow
+	var out []string
+	if len(ex.Fields) > 0 {
+		names := make([]string, 0, len(ex.Fields))
+		flagged := 0
+		for k := range ex.Fields {
+			names = append(names, k)
+			if ex.Sources[k].Review {
+				flagged++
+			}
+		}
+		sort.Strings(names)
+		head := m.th.bold(m.th.text).Render("Fields")
+		if flagged > 0 {
+			head += m.th.fg(m.th.warning).Render(fmt.Sprintf("  %d to review", flagged))
+		} else {
+			head += m.th.fg(m.th.success).Render(fmt.Sprintf("  all above %.0f%%", review*100))
+		}
+		out = append(out, head)
+		nameW := 0
+		for _, k := range names {
+			nameW = max(nameW, len(k))
+		}
+		for _, k := range names {
+			src := ex.Sources[k]
+			val := termtext.SanitizeLine(fmtField(ex.Fields[k]))
+			var conf string
+			switch {
+			case src.Method == "missing" || src.Method == "":
+				conf = m.th.fg(m.th.danger).Render("  not found")
+			default:
+				c := m.th.success
+				if src.Review {
+					c = m.th.warning
+				}
+				conf = m.th.fg(c).Render(fmt.Sprintf("%4.0f%%", src.Confidence*100))
+				if src.Review {
+					conf += m.th.fg(m.th.warning).Render(" review")
+				}
+			}
+			out = append(out, fmt.Sprintf("%s %-*s %s", conf, nameW, k, m.th.bold(m.th.text).Render(termtext.Truncate(val, max(10, w-nameW-16), "…"))))
+			if src.Method != "missing" && src.Method != "" {
+				cite := strings.ReplaceAll(src.Method, "_", " ")
+				if src.Page > 0 {
+					cite += fmt.Sprintf(" · p%d", src.Page)
+				}
+				if src.Line != "" {
+					cite += " · “" + termtext.SanitizeLine(src.Line) + "”"
+				}
+				out = append(out, lbl.Render(strings.Repeat(" ", 7+nameW)+termtext.Truncate(cite, max(10, w-nameW-9), "…")))
+			}
+		}
+		out = append(out, "")
+	} else {
+		out = append(out, lbl.Render("No schema loaded: press S to load one (or run `ocrkit schema <sample>` to suggest one)."), "")
+	}
+	if len(ex.Pairs) > 0 {
+		out = append(out, m.th.bold(m.th.text).Render("Key / values"))
+		for _, kv := range ex.Pairs {
+			out = append(out, termtext.Truncate(lbl.Render(termtext.SanitizeLine(kv.Key)+": ")+termtext.SanitizeLine(kv.Value), w-1, "…"))
+		}
+		out = append(out, "")
+	}
+	if len(ex.Entities) > 0 {
+		out = append(out, m.th.bold(m.th.text).Render("Entities"))
+		for _, e := range ex.Entities {
+			out = append(out, lbl.Render(fmt.Sprintf("%-8s", e.Type))+termtext.SanitizeLine(e.Text))
+		}
+	}
+	return append(out, "", lbl.Render("r shows the raw JSON"))
+}
+
+func fmtField(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return "—"
+	case []map[string]any:
+		return fmt.Sprintf("%d row(s)", len(t))
+	case string:
+		return t
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// ---------- settings overlay ----------
+
+func (m *model) settingsView() string {
+	w := min(78, m.w-4)
+	def := app.DefaultSettings()
+	lbl := m.th.fg(m.th.muted)
+	var presets []string
+	for _, p := range presetOrder {
+		if p == m.preset() {
+			presets = append(presets, m.th.tabOn().Render(p))
+		} else {
+			presets = append(presets, m.th.tabOff().Render(p))
+		}
+	}
+	if m.preset() == "custom" {
+		presets = append(presets, m.th.tabOn().Render("custom"))
+	}
+	lines := []string{m.th.bold(m.th.action).Render("Advanced settings"), "", lbl.Render("preset ") + strings.Join(presets, ""), ""}
+	for i, k := range knobs {
+		var v, dv string
+		if k.geti != nil {
+			v, dv = fmt.Sprint(*k.geti(&m.settings)), fmt.Sprint(*k.geti(&def))
+		} else {
+			v, dv = fmt.Sprintf("%.2f", *k.get(&m.settings)), fmt.Sprintf("%.2f", *k.get(&def))
+		}
+		mark, st := "  ", m.th.fg(m.th.text)
+		if i == m.setSel {
+			mark, st = m.th.bold(m.th.action).Render("▌ "), m.th.bold(m.th.action)
+		}
+		changed := ""
+		if v != dv {
+			changed = m.th.fg(m.th.action).Render(" •") + lbl.Render(" default "+dv)
+		}
+		lines = append(lines, mark+st.Render(fmt.Sprintf("%-22s", k.label))+fmt.Sprintf("◂ %6s ▸", v)+changed)
+	}
+	lines = append(lines, "", lbl.Render(knobs[m.setSel].help), "",
+		lbl.Render("j/k select · h/l adjust · p preset · r reset · esc done"),
+		lbl.Render("Applies to the next run; R re-runs the selected document."))
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(m.th.borderFocus).
+		Padding(1, 2).Width(w).Render(strings.Join(lines, "\n"))
+}
+
+func sizeOrUnknown(n int64) string {
+	if n <= 0 {
+		return "?"
+	}
+	if n >= 1e9 {
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	}
+	return humanSize(n)
 }
