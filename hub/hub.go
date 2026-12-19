@@ -63,7 +63,11 @@ type Model struct {
 	Tags        []string  `json:"tags"`
 	PipelineTag string    `json:"pipeline_tag"`
 	LastMod     time.Time `json:"lastModified"`
+	URL         string    `json:"url"` // model page on the Hub
 }
+
+// RepoURL is the web page of a model repository.
+func RepoURL(repo string) string { return Endpoint() + "/" + repo }
 
 // Search finds models whose name matches query. With onnxOnly, results are
 // restricted to repositories tagged as ONNX.
@@ -81,6 +85,9 @@ func Search(query string, onnxOnly bool, limit int) ([]Model, error) {
 	q.Set("full", "false")
 	var out []Model
 	err := getJSON(Endpoint()+"/api/models?"+q.Encode(), &out)
+	for i := range out {
+		out[i].URL = RepoURL(out[i].ID)
+	}
 	return out, err
 }
 

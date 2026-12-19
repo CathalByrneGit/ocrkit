@@ -86,11 +86,7 @@ func main() {
 		err = web.Serve(*addr, store, version)
 	case "tui":
 		store.Log = nil
-		initial := ""
-		if len(args) > 1 {
-			initial = args[1]
-		}
-		err = tui.Run(store, initial)
+		err = tui.Run(store, args[1:]...)
 	case "models", "model":
 		err = runModels(store, args[1:])
 	case "version":
@@ -281,9 +277,9 @@ func runModels(store *models.Store, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(tw, "REPO\tDOWNLOADS\tLIKES\tTASK\tUPDATED")
+		fmt.Fprintln(tw, "REPO\tDOWNLOADS\tLIKES\tTASK\tUPDATED\tURL")
 		for _, m := range res {
-			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\t%s\n", m.ID, m.Downloads, m.Likes, m.PipelineTag, m.LastMod.Format("2006-01-02"))
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\t%s\t%s\n", m.ID, m.Downloads, m.Likes, m.PipelineTag, m.LastMod.Format("2006-01-02"), m.URL)
 		}
 	case "files":
 		if len(args) < 2 {

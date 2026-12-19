@@ -196,12 +196,13 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) files(w http.ResponseWriter, r *http.Request) {
-	sha, files, err := models.RemoteFiles(r.URL.Query().Get("repo"), "", nil)
+	repo := r.URL.Query().Get("repo")
+	sha, files, err := models.RemoteFiles(repo, "", nil)
 	if err != nil {
 		fail(w, 502, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"revision": sha, "files": files})
+	writeJSON(w, 200, map[string]any{"revision": sha, "files": files, "url": hub.RepoURL(repo)})
 }
 
 func (s *server) install(w http.ResponseWriter, r *http.Request) {

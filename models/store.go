@@ -409,3 +409,13 @@ func (s *Store) PackStatus(lang string) (ok bool, where string) {
 	}
 	return true, where
 }
+
+// MatchesDefault reports whether Install would fetch p by default.
+func MatchesDefault(p string) bool {
+	for _, pat := range DefaultPatterns {
+		if matchBase(pat, p) {
+			return true
+		}
+	}
+	return false
+}

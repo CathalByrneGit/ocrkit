@@ -385,7 +385,7 @@ async function search() {
   $("hits").innerHTML = '<span class="spin"></span>'; $("repoFiles").innerHTML = "";
   try {
     const res = await api(`/api/hub/search?q=${encodeURIComponent($("q").value)}${$("allRepos").checked ? "&all=1" : ""}`);
-    $("hits").innerHTML = res.length ? res.map(m => `<div class="item" data-repo="${esc(m.id)}"><span>${esc(m.id)}<br><span class="muted" style="font-size:12px">${esc(m.pipeline_tag || "")}</span></span><span class="muted" style="font-size:12px;text-align:right">↓ ${m.downloads.toLocaleString()}<br>♥ ${m.likes}</span></div>`).join("") : "<p class='muted'>No results.</p>";
+    $("hits").innerHTML = res.length ? res.map(m => `<div class="item" data-repo="${esc(m.id)}"><span>${esc(m.id)} <a href="${esc(m.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open on Hugging Face">↗</a><br><span class="muted" style="font-size:12px">${esc(m.pipeline_tag || "")}</span></span><span class="muted" style="font-size:12px;text-align:right">↓ ${m.downloads.toLocaleString()}<br>♥ ${m.likes}</span></div>`).join("") : "<p class='muted'>No results.</p>";
     $("hits").querySelectorAll(".item").forEach(it => it.onclick = () => { $("hits").querySelectorAll(".item").forEach(x => x.classList.toggle("on", x === it)); showFiles(it.dataset.repo); });
   } catch (e) { $("hits").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
@@ -394,7 +394,7 @@ async function showFiles(repo) {
   try {
     const r = await api("/api/hub/files?repo=" + encodeURIComponent(repo));
     const pick = (p) => /\.(onnx|txt|json|ya?ml)$/.test(p);
-    $("repoFiles").innerHTML = `<h3>${esc(repo)} <span class="muted">@${r.revision.slice(0, 7)}</span></h3>
+    $("repoFiles").innerHTML = `<h3><a href="${esc(r.url || "")}" target="_blank" rel="noopener">${esc(repo)}</a> <span class="muted">@${r.revision.slice(0, 7)}</span></h3>
       <div class="list" style="max-height:34vh">${r.files.map(f => `<label style="margin:0;color:var(--ink)"><input type="checkbox" value="${esc(f.path)}" ${pick(f.path) && f.size < 300e6 ? "checked" : ""}> <code>${esc(f.path)}</code> <span class="muted">${(f.size / 1e6).toFixed(1)} MB</span></label>`).join("")}</div>
       <button class="primary" id="installBtn">Install selected</button><div id="installMsg"></div>`;
     $("installBtn").onclick = async () => {
