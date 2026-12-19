@@ -263,6 +263,13 @@ func findSection(d *Document, labels []string, opt ExtractOptions) (scope, bool)
 		// lines below, same column
 		colX0 := hb.X0 - lh
 		colX1 := math.Max(hb.X1, hb.X0+0.35*float64(p.Width))
+		// a line on the heading's own row, to its right, is the next panel
+		// ("Ship to" beside "Bill to"): the column ends where it starts
+		for li, l := range p.Lines {
+			if cy := (l.BBox.Y0 + l.BBox.Y1) / 2; li != hi && cy > hb.Y0 && cy < hb.Y1 && l.BBox.X0 >= hb.X1 {
+				colX1 = math.Min(colX1, l.BBox.X0-1)
+			}
+		}
 		// a table under the panel ends it, however close it starts. Panels
 		// set side by side ("Bill to" beside "Ship to") read as a table that
 		// holds the heading itself; that one is the panel, not an end.

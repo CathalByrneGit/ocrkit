@@ -109,3 +109,27 @@ func TestSchemaPaths(t *testing.T) {
 		t.Errorf("paths: %s", got)
 	}
 }
+
+// Panels closer together than a third of the page: "Ship To" starts inside
+// the span "Bill To" would otherwise claim. Coordinates from a real run.
+func TestSectionStopsAtNeighbourPanel(t *testing.T) {
+	d := Analyze([]*ocr.Result{{Width: 900, Height: 1000, Lines: []ocr.Line{
+		line("Bill To:", 46, 176, 107, 197), line("Ship To:", 337, 177, 410, 198),
+		line("Acme Ltd", 44, 195, 123, 217), line("Beta Warehousing", 337, 196, 481, 218),
+		line("1 Main Street", 45, 217, 152, 236), line("9 Dock Road", 337, 219, 440, 235),
+		line("Dublin D02 X285", 47, 238, 177, 255), line("Cork T12 AB34", 338, 237, 456, 256),
+		line("billing@acme.example", 46, 257, 220, 277), line("Phone: +353 21 555 0101", 338, 256, 536, 277),
+	}}})
+	s, _ := ParseSchema([]byte(`{"bill_to": {"name": "string", "address": "string", "email": "email", "phone": "phone"},
+		"ship_to": {"name": "string", "address": "string", "phone": "phone"}}`))
+	ex := Extract(d, s, DefaultExtractOptions())
+	b, _ := json.MarshalIndent(ex.Fields, "", " ")
+	bill, _ := ex.Fields["bill_to"].(map[string]any)
+	ship, _ := ex.Fields["ship_to"].(map[string]any)
+	if bill["address"] != "1 Main Street, Dublin D02 X285" || bill["phone"] != nil {
+		t.Errorf("bill_to: %s", b)
+	}
+	if ship["name"] != "Beta Warehousing" || ship["address"] != "9 Dock Road, Cork T12 AB34" || ship["phone"] != "+353 21 555 0101" {
+		t.Errorf("ship_to: %s", b)
+	}
+}
