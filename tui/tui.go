@@ -111,6 +111,7 @@ type model struct {
 	hits     []hub.Model
 	hitSel   int
 	files    map[string][]hub.File
+	fileRev  map[string]string // revision the files were listed at
 	filesErr map[string]string
 }
 
@@ -121,7 +122,7 @@ func newModel(store *models.Store, files []string) *model {
 		store: store, th: newTheme(true), dark: true, focusList: true,
 		spin:  spinner.New(spinner.WithSpinner(spinner.Dot)),
 		input: in, view: viewport.New(),
-		files: map[string][]hub.File{}, filesErr: map[string]string{},
+		files: map[string][]hub.File{}, fileRev: map[string]string{}, filesErr: map[string]string{},
 		settings: app.DefaultSettings(),
 	}
 	m.sets, m.modelID = store.Sets(), "english"
@@ -162,6 +163,7 @@ type searchDoneMsg struct {
 }
 type filesDoneMsg struct {
 	repo  string
+	rev   string
 	files []hub.File
 	err   error
 }
@@ -233,8 +235,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errMsg = filepath.Base(msg.entry.path) + ": " + msg.err.Error()
 		} else {
 			msg.entry.status, msg.entry.res = stDone, msg.res
-			m.status = fmt.Sprintf("%s: %d page(s), %d lines in %v", filepath.Base(msg.entry.path),
-				len(msg.res.Document.Pages), msg.res.Document.LineCount(), msg.res.Elapsed.Round(time.Millisecond))
+			m.status = fmt.Sprintf("%s: %s, %d lines in %v", filepath.Base(msg.entry.path),
+				pages(len(msg.res.Document.Pages)), msg.res.Document.LineCount(), msg.res.Elapsed.Round(time.Millisecond))
 		}
 		m.viewKey = ""
 		return m, m.nextJob()
@@ -262,7 +264,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.filesErr[msg.repo] = msg.err.Error()
 		} else {
-			m.files[msg.repo] = msg.files
+			m.files[msg.repo], m.fileRev[msg.repo] = msg.files, msg.rev
 		}
 		return m, nil
 	case installDoneMsg:
@@ -555,8 +557,8 @@ func (m *model) loadFiles() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		_, f, err := models.RemoteFiles(repo, "", nil)
-		return filesDoneMsg{repo, f, err}
+		rev, f, err := models.RemoteFiles(repo, "", nil)
+		return filesDoneMsg{repo, rev, f, err}
 	}
 }
 

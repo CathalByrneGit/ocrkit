@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	onnx "github.com/CathalByrneGit/goonnx"
 	"go.kenn.io/kit/tui/helplayout"
@@ -54,11 +55,22 @@ func (m *model) render() string {
 	}
 	out := lipgloss.JoinVertical(lipgloss.Left, m.titleBar(), body, m.infoBar(), footer)
 	if m.modal != modalNone {
-		out = screen.OverlayCentered(out, m.modalView(), m.w, m.h)
+		out = screen.OverlayCentered(m.dim(out), m.modalView(), m.w, m.h)
 	} else if m.settingsOpen {
-		out = screen.OverlayCentered(out, m.settingsView(), m.w, m.h)
+		out = screen.OverlayCentered(m.dim(out), m.settingsView(), m.w, m.h)
 	}
 	return out
+}
+
+// dim greys out the screen under an overlay, so what shows round the
+// panel's edges reads as background, not as part of it.
+func (m *model) dim(s string) string {
+	st := m.th.fg(m.th.border)
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = st.Render(ansi.Strip(l))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // inner sizes for a pane of the given outer size (border on every side).
@@ -219,7 +231,11 @@ func (m *model) docList(w, h int) []string {
 		case stFailed:
 			meta = m.th.fg(m.th.danger).Render("failed")
 		case stDone:
-			meta = fmt.Sprintf("%dp %dl", len(d.res.Document.Pages), d.res.Document.LineCount())
+			if n := len(d.res.Document.Pages); n > 1 {
+				meta = fmt.Sprintf("%d pages", n)
+			} else {
+				meta = fmt.Sprintf("%d lines", d.res.Document.LineCount())
+			}
 		}
 		name := termtext.Truncate(termtext.SanitizeLine(filepath.Base(d.path)), max(4, w-12), "…")
 		out = append(out, m.row(i == m.docSel, name, meta, w))
@@ -267,8 +283,8 @@ func (m *model) docDetail(w, h int) []string {
 	case stFailed:
 		return append(head, "", m.th.fg(m.th.danger).Render(" "+termtext.SanitizeLine(d.err.Error())))
 	}
-	info := m.th.fg(m.th.muted).Render(fmt.Sprintf(" %d page(s) · %d lines · %v · schema %s",
-		len(d.res.Document.Pages), d.res.Document.LineCount(), d.res.Elapsed.Round(1e6), orDash(filepath.Base(m.schemaPath))))
+	info := m.th.fg(m.th.muted).Render(fmt.Sprintf(" %s · %d lines · %v · schema %s",
+		pages(len(d.res.Document.Pages)), d.res.Document.LineCount(), d.res.Elapsed.Round(1e6), orDash(filepath.Base(m.schemaPath))))
 	head = append(head, info)
 
 	m.view.SetWidth(w - 1)
@@ -526,7 +542,7 @@ func (m *model) hubDetail(w int) []string {
 			st = m.th.fg(m.th.text)
 		}
 		size := fmt.Sprintf("%9s ", humanSize(f.Size))
-		out = append(out, lbl.Render(size)+m.link(st.Render(path), hit.URL+"/blob/main/"+f.Path))
+		out = append(out, lbl.Render(size)+m.link(st.Render(path), hit.URL+"/blob/"+orMain(m.fileRev[hit.ID])+"/"+f.Path))
 	}
 	return out
 }
@@ -573,18 +589,32 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 		flat := doc.FlattenObjects(ex.Fields, "", map[string]any{})
 		names := make([]string, 0, len(flat))
 		flagged := 0
-		for k := range flat {
+		for k, v := range flat {
 			names = append(names, k)
-			if ex.Sources[k].Review {
+			if ex.Sources[k].Review || !found(ex.Sources[k].Method, v) {
 				flagged++
 			}
 		}
-		sort.Strings(names)
+		// schema order, as written; anything else after, by name
+		at := map[string]int{}
+		for i, p := range m.schema.Paths() {
+			at[p] = i + 1
+		}
+		sort.SliceStable(names, func(i, j int) bool {
+			a, b := at[names[i]], at[names[j]]
+			if a == 0 || b == 0 {
+				if a == b {
+					return names[i] < names[j]
+				}
+				return a != 0
+			}
+			return a < b
+		})
 		head := m.th.bold(m.th.text).Render("Fields")
 		if flagged > 0 {
-			head += m.th.fg(m.th.warning).Render(fmt.Sprintf("  %d to review", flagged))
+			head += m.th.fg(m.th.warning).Render(fmt.Sprintf("  %d to check", flagged))
 		} else {
-			head += m.th.fg(m.th.success).Render(fmt.Sprintf("  all above %.0f%%", review*100))
+			head += m.th.fg(m.th.success).Render(fmt.Sprintf("  all %d found, above %.0f%%", len(names), review*100))
 		}
 		out = append(out, head)
 		short := func(k string) (string, string) { // parent path, indented leaf
@@ -618,9 +648,10 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 			}
 			val := termtext.SanitizeLine(fmtField(flat[k]))
 			var conf string
+			ok := found(src.Method, flat[k])
 			switch {
-			case src.Method == "missing" || src.Method == "":
-				conf = m.th.fg(m.th.danger).Render("  not found")
+			case !ok:
+				conf = m.th.fg(m.th.danger).Render("  no value")
 			default:
 				c := m.th.success
 				if src.Review {
@@ -633,9 +664,9 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 			}
 			out = append(out, fmt.Sprintf("%s %-*s %s", conf, nameW, leaf, m.th.bold(m.th.text).Render(termtext.Truncate(val, max(10, w-nameW-16), "…"))))
 			if src.Method != "missing" && src.Method != "" {
-				cite := strings.ReplaceAll(src.Method, "_", " ")
+				cite := "found by " + strings.ReplaceAll(src.Method, "_", " ")
 				if src.Page > 0 {
-					cite += fmt.Sprintf(" · p%d", src.Page)
+					cite += fmt.Sprintf(" on page %d", src.Page)
 				}
 				if src.Line != "" {
 					cite += " · “" + termtext.SanitizeLine(src.Line) + "”"
@@ -661,6 +692,25 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 		}
 	}
 	return append(out, "", lbl.Render("r shows the raw JSON"))
+}
+
+// found: the source found something and the value holds something. A table
+// whose header matched but whose rows gave nothing is not found.
+func found(method string, v any) bool {
+	if method == "" || method == "missing" {
+		return false
+	}
+	switch t := v.(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(t) != ""
+	case []any:
+		return len(t) > 0
+	case []map[string]any:
+		return len(t) > 0
+	}
+	return true
 }
 
 func fmtField(v any) string {
@@ -737,4 +787,12 @@ func sizeOrUnknown(n int64) string {
 		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 	}
 	return humanSize(n)
+}
+
+// pages: "1 page", "3 pages".
+func pages(n int) string {
+	if n == 1 {
+		return "1 page"
+	}
+	return fmt.Sprintf("%d pages", n)
 }

@@ -370,3 +370,26 @@ func Flatten(v any, prefix string, emit func(path string, v any)) {
 		emit(prefix, v)
 	}
 }
+
+// Paths lists the schema's fields as dotted paths in schema order, the way
+// FlattenObjects names values: objects open into their fields, arrays stay
+// whole ("bill_to.email", "lines").
+func (s *Schema) Paths() []string {
+	if s == nil {
+		return nil
+	}
+	var out []string
+	var walk func(fs []*Field, prefix string)
+	walk = func(fs []*Field, prefix string) {
+		for _, f := range fs {
+			p := joinPath(prefix, f.Name)
+			if f.Type == "object" {
+				walk(f.Props, p)
+				continue
+			}
+			out = append(out, p)
+		}
+	}
+	walk(s.Fields, "")
+	return out
+}

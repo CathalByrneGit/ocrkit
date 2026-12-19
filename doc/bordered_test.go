@@ -98,3 +98,14 @@ func TestSuggestKeepsTotalsOutOfSections(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemaPaths(t *testing.T) {
+	s, err := ParseSchema([]byte(`{"invoice_number": "string", "bill_to": {"name": "string", "email": "email"},
+		"lines": {"type": "array", "items": {"sku": "string"}}, "total": "money"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.Paths(), " "); got != "invoice_number bill_to.name bill_to.email lines total" {
+		t.Errorf("paths: %s", got)
+	}
+}

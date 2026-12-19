@@ -247,7 +247,7 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
-		fmt.Fprintf(os.Stderr, "\r%s: %d page(s), %d lines in %v\n", f, len(res.Document.Pages), res.Document.LineCount(), time.Since(start).Round(time.Millisecond))
+		fmt.Fprintf(os.Stderr, "\r%s: %s, %d lines in %v\n", f, pages(len(res.Document.Pages)), res.Document.LineCount(), time.Since(start).Round(time.Millisecond))
 		if batch {
 			rec := doc.NewRecord(f, res.Extraction)
 			if *jsonl {
@@ -524,4 +524,12 @@ func sizeOrDash(n int64) string {
 		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
 	}
 	return fmt.Sprintf("%d kB", (n+500)/1000)
+}
+
+// pages: "1 page", "3 pages".
+func pages(n int) string {
+	if n == 1 {
+		return "1 page"
+	}
+	return fmt.Sprintf("%d pages", n)
 }
