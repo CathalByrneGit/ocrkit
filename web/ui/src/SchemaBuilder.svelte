@@ -243,11 +243,11 @@
 <style>
   .meta { font-size: var(--font-size-xs); }
   .bad-meta { color: var(--accent-red); }
-  .toolbar { display: flex; align-items: center; gap: var(--space-2); }
+  .toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
   .spacer { flex: 1; }
   .frame { border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-inset); overflow: hidden; }
   .frame-head {
-    display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 8.5rem) auto; gap: var(--space-1); align-items: center;
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 7.5rem) auto; gap: var(--space-2); align-items: center;
     padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border-default);
   }
   .frame-head .h:first-child { grid-column: 2; }
@@ -261,7 +261,7 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .tree { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2); }
   .field { display: flex; flex-direction: column; gap: 2px; }
-  .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 8.5rem) auto auto; gap: var(--space-1); align-items: center; }
+  .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 7.5rem) auto auto; gap: var(--space-1); align-items: center; }
   .row :global(.kit-select-dropdown) { min-width: 0; }
   .name, .type { min-width: 0; }
   .twisty, .twisty-pad { width: 18px; height: 24px; }

@@ -40,7 +40,7 @@
       {#if info}
         <span class="meta">
           <Chip size="xs" tone="muted" uppercase={false}>v{info.version}</Chip>
-          <Chip size="xs" tone="info" uppercase={false} title="goonnx kernel">goonnx {info.goonnx} · {info.kernel}</Chip>
+          <Chip size="xs" tone="muted" uppercase={false} title="ONNX runtime version and CPU kernel">goonnx {info.goonnx} · {info.kernel}</Chip>
           {#if info.offline}<Chip size="xs" tone="warning">offline</Chip>{/if}
         </span>
       {/if}

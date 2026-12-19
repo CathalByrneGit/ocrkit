@@ -26,6 +26,8 @@
   }
 
   async function remove(repo: string) {
+    const packs = repo === "monkt/paddleocr-onnx" ? "\n\nThis repository holds the downloaded language packs, so they go too." : "";
+    if (!confirm(`Remove ${repo} and its files from this computer?${packs}`)) return;
     removing = repo;
     try {
       await api(`/api/hub/installed?repo=${encodeURIComponent(repo)}`, { method: "DELETE" });
@@ -52,7 +54,7 @@
           <td class="num">{p.SizeMB.toFixed(0)} MB</td>
           <td class="act">
             {#if p.Status}
-              <Chip size="xs" tone="success" dot uppercase={false} title={p.Status}>ready</Chip>
+              <span class="ready-cell"><Chip size="xs" tone="success" dot uppercase={false} title={p.Status}>ready</Chip></span>
             {:else}
               <Button size="sm" busy={pulling === p.Name} disabled={pulling !== null} onclick={() => pull(p.Name)}><Download size={14} /> Download</Button>
             {/if}
@@ -84,7 +86,7 @@
               {#if total}
                 <Chip size="xs" tone={ok === total ? "success" : "warning"} uppercase={false}>{ok}/{total} run on goonnx</Chip>
               {/if}
-              <Button size="sm" tone="danger" surface="soft" busy={removing === inst.repo} onclick={() => remove(inst.repo)} ariaLabel="Remove {inst.repo}"><Trash2 size={14} /></Button>
+              <Button size="sm" tone="danger" surface="soft" busy={removing === inst.repo} onclick={() => remove(inst.repo)} title="Remove {inst.repo}"><Trash2 size={14} /> Remove</Button>
             </div>
             {#each usable as st}
               <p class="usable">
@@ -116,6 +118,7 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: var(--space-4); align-items: start; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .act { text-align: right; white-space: nowrap; }
+  .ready-cell { display: inline-flex; align-items: center; min-height: 28px; }
   .repo { font-weight: 600; }
   .small { font-size: var(--font-size-sm); }
   .files { margin: var(--space-2) 0 0; padding-left: var(--space-4); font-size: var(--font-size-sm); }

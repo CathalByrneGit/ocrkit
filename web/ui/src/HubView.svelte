@@ -20,7 +20,10 @@
   let installed = $state<Installed | null>(null);
   let installError = $state("");
 
-  const wanted = (p: string) => /\.(onnx|txt|json|ya?ml)$/i.test(p);
+  // Model files, character lists and configs; not checksums or model cards.
+  const wanted = (p: string) => /\.(onnx|txt|json|ya?ml)$/i.test(p) && !/(^|\/)(md5sums|sha256sums|checksums?)[^/]*$|(^|\/)(readme|license|notice)[^/]*$/i.test(p);
+  // Encoder-decoder and vision-language models don't run yet.
+  const likelyUnsupported = (m: HubModel) => m.pipeline_tag === "image-text-to-text" || /(^|[-_/])(vl|trocr|donut|nrtr)([-_.]|$)/i.test(m.id);
   const picked = $derived(Object.keys(chosen).filter((k) => chosen[k]));
   const totalSize = $derived(files?.files.reduce((n, f) => n + f.size, 0) ?? 0);
   const onnxFiles = $derived(files?.files.filter((f) => f.path.endsWith(".onnx")) ?? []);
@@ -93,13 +96,14 @@
       {:else if !hits.length}
         <EmptyState title="No models found" description="Try a broader query, or include repos not tagged ONNX." />
       {:else}
-        <ul class="hits" role="listbox" aria-label="Search results">
+        <ul class="hits" aria-label="Search results">
           {#each hits as m (m.id)}
-            <li class={["hit", selected?.id === m.id && "on"]} role="option" aria-selected={selected?.id === m.id}>
-              <button type="button" class="pick" onclick={() => select(m)}>
+            <li class={["hit", selected?.id === m.id && "on"]}>
+              <button type="button" class="pick" aria-current={selected?.id === m.id ? "true" : undefined} onclick={() => select(m)}>
                 <span class="id">{m.id}</span>
                 <span class="sub">
-                  {#if m.pipeline_tag}<Chip size="xs" tone="muted" uppercase={false}>{m.pipeline_tag}</Chip>{/if}
+                  {#if likelyUnsupported(m)}<Chip size="xs" tone="warning" uppercase={false} title="Encoder-decoder and vision-language models don't run on goonnx yet">likely unsupported</Chip>
+                  {:else if m.pipeline_tag}<Chip size="xs" tone="muted" uppercase={false}>{m.pipeline_tag}</Chip>{/if}
                   <span class="muted stat"><Download size={11} /> {compact(m.downloads)}</span>
                   <span class="muted stat"><Heart size={11} /> {m.likes}</span>
                   {#if m.used_storage}<span class="muted stat" title="Storage on Hugging Face (all files and revisions)"><HardDrive size={11} /> {mb(m.used_storage)}</span>{/if}
@@ -123,9 +127,12 @@
             <h2 class="title">{selected.id}</h2>
             <a class="ext" href={selected.url} target="_blank" rel="noopener">{selected.url} <ExternalLink size={13} /></a>
           </div>
+          {#if likelyUnsupported(selected)}
+            <Notice tone="warning" variant="inline" message="This looks like an encoder-decoder or vision-language model. ocrkit runs detector + CTC recogniser pairs, so it probably won't read with this one." />
+          {/if}
           <div class="row">
             {#if selected.pipeline_tag}<Chip size="sm" tone="info" uppercase={false}>{selected.pipeline_tag}</Chip>{/if}
-            <span class="muted">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes{selected.used_storage ? ` · ${mb(selected.used_storage)} on Hugging Face` : ""} · updated {new Date(selected.lastModified).toLocaleDateString()}</span>
+            <span class="muted small">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes{selected.used_storage ? ` · ${mb(selected.used_storage)} on Hugging Face` : ""} · updated {new Date(selected.lastModified).toLocaleDateString()}</span>
           </div>
           {#if selected.tags?.length}
             <div class="row tags">
@@ -186,11 +193,12 @@
   .hit.on { background: var(--selected-bg, var(--bg-inset)); box-shadow: inset 3px 0 0 var(--accent-blue); }
   .pick { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: var(--space-2) var(--space-3); color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
   .pick:hover { background: var(--bg-surface-hover); }
-  .id { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .id { font-weight: 500; font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { display: flex; gap: var(--space-2); align-items: center; font-size: var(--font-size-xs); }
   .stat { display: inline-flex; align-items: center; gap: 3px; }
   .open { padding: var(--space-2) var(--space-3); }
-  .title { margin: 0 0 2px; font-size: var(--font-size-xl); }
+  .title { margin: 0 0 2px; font-size: var(--font-size-lg); overflow-wrap: anywhere; }
+  .small { font-size: var(--font-size-sm); }
   .tags { gap: 4px; }
   .files { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
   .files li { display: flex; align-items: center; gap: var(--space-2); padding: 3px 0; }
