@@ -70,29 +70,11 @@ func CSV(d *Document, ex *Extraction, kind string, table int) ([]byte, error) {
 		if ex.Fields == nil {
 			return nil, fmt.Errorf("no schema fields: pass a schema to extract")
 		}
-		names := make([]string, 0, len(ex.Fields))
-		for k := range ex.Fields {
-			names = append(names, k)
-		}
-		sort.Strings(names)
+		// nested objects and arrays flatten to dotted paths:
+		// bill_to.email, lines[0].product.sku
 		w.Write([]string{"field", "value", "method", "raw", "page", "confidence", "review"})
-		for _, k := range names {
-			v := ex.Fields[k]
-			if rows, ok := v.([]map[string]any); ok {
-				// arrays: one CSV row per item, columns field[i].key
-				for i, r := range rows {
-					keys := make([]string, 0, len(r))
-					for kk := range r {
-						keys = append(keys, kk)
-					}
-					sort.Strings(keys)
-					for _, kk := range keys {
-						w.Write([]string{fmt.Sprintf("%s[%d].%s", k, i, kk), jsonish(r[kk]), "table", "", "", "", ""})
-					}
-				}
-				continue
-			}
-			src := ex.Sources[k]
+		Flatten(ex.Fields, "", func(path string, v any) {
+			src, at := SourceFor(ex.Sources, path)
 			page, conf, review := "", "", ""
 			if src.Page > 0 {
 				page = fmt.Sprint(src.Page)
@@ -103,8 +85,12 @@ func CSV(d *Document, ex *Extraction, kind string, table int) ([]byte, error) {
 			if src.Review {
 				review = "yes"
 			}
-			w.Write([]string{k, jsonish(v), src.Method, src.Raw, page, conf, review})
-		}
+			raw := src.Raw
+			if at != path { // a cell of a table: the header is not its raw text
+				raw = ""
+			}
+			w.Write([]string{path, jsonish(v), src.Method, raw, page, conf, review})
+		})
 	default:
 		return nil, fmt.Errorf("unknown CSV kind %q (want one of %v)", kind, CSVKinds)
 	}
@@ -166,13 +152,28 @@ func NewRecord(file string, ex *Extraction) Record {
 	return r
 }
 
+// FlattenObjects flattens nested objects to dotted keys, leaving arrays whole.
+func FlattenObjects(m map[string]any, prefix string, out map[string]any) map[string]any {
+	for k, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			FlattenObjects(sub, joinPath(prefix, k), out)
+			continue
+		}
+		out[joinPath(prefix, k)] = v
+	}
+	return out
+}
+
 // RecordsCSV writes one row per document with a column per scalar field
-// (arrays as JSON), plus min_confidence and review columns.
+// (nested objects as dotted columns such as bill_to.email, arrays as JSON),
+// plus min_confidence and review columns.
 func RecordsCSV(recs []Record) ([]byte, error) {
 	seen := map[string]bool{}
 	var names []string
-	for _, r := range recs {
-		for k := range r.Fields {
+	flat := make([]map[string]any, len(recs))
+	for i, r := range recs {
+		flat[i] = FlattenObjects(r.Fields, "", map[string]any{})
+		for k := range flat[i] {
 			if !seen[k] {
 				seen[k] = true
 				names = append(names, k)
@@ -183,14 +184,14 @@ func RecordsCSV(recs []Record) ([]byte, error) {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	w.Write(append(append([]string{"file"}, names...), "min_confidence", "review"))
-	for _, r := range recs {
+	for i, r := range recs {
 		row := []string{r.File}
 		minConf := 1.0
 		for _, k := range names {
-			row = append(row, jsonish(r.Fields[k]))
-			if c, ok := r.Confidence[k]; ok && c < minConf {
-				minConf = c
-			}
+			row = append(row, jsonish(flat[i][k]))
+		}
+		for _, c := range r.Confidence {
+			minConf = min(minConf, c)
 		}
 		if len(r.Confidence) == 0 {
 			minConf = 0

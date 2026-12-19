@@ -10,6 +10,7 @@
   import ModelPicker from "./ModelPicker.svelte";
   import SchemaBuilder from "./SchemaBuilder.svelte";
   import Citation from "./Citation.svelte";
+  import { flattenObjects } from "./schema";
 
   interface Props { info: Info | null; models: ModelsResponse | null; onmodels: () => void }
   let { info, models, onmodels }: Props = $props();
@@ -67,7 +68,8 @@
   });
 
   const lineCount = $derived(result?.pages.reduce((n, p) => n + (p.lines?.length ?? 0), 0) ?? 0);
-  const fields = $derived(Object.entries(result?.extraction.fields ?? {}));
+  // nested objects flatten to dotted rows (bill_to.email); arrays stay whole
+  const fields = $derived(flattenObjects(result?.extraction.fields ?? {}));
   const needsReview = $derived(fields.filter(([k]) => result?.extraction.sources?.[k]?.review).map(([k]) => k));
   const shownFields = $derived(reviewOnly ? fields.filter(([k]) => needsReview.includes(k)) : fields);
 
@@ -122,7 +124,10 @@
 
   function fmtValue(v: unknown): string {
     if (v === null || v === undefined) return "—";
-    if (Array.isArray(v)) return `${v.length} row(s)`;
+    if (Array.isArray(v)) {
+      if (v.every((x) => x === null || typeof x !== "object")) return v.map((x) => String(x ?? "—")).join(", ");
+      return `${v.length} row(s)`;
+    }
     if (typeof v === "object") return JSON.stringify(v);
     return String(v);
   }
@@ -249,7 +254,7 @@
                 {#each shownFields as [k, v]}
                   {@const src = result.extraction.sources?.[k]}
                   <tr class={[focus?.label === k && "focused"]}>
-                    <td class="mono">{k}</td>
+                    <td class="mono">{#if k.includes(".")}<span class="muted">{k.slice(0, k.lastIndexOf(".") + 1)}</span>{k.slice(k.lastIndexOf(".") + 1)}{:else}{k}{/if}</td>
                     <td>
                       {fmtValue(v)}
                       {#if src?.bbox && src.page && result.pages[src.page - 1]}

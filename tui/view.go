@@ -563,9 +563,11 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 	review := d.res.Settings.ReviewBelow
 	var out []string
 	if len(ex.Fields) > 0 {
-		names := make([]string, 0, len(ex.Fields))
+		// nested objects show as indented groups: bill_to / name, email
+		flat := doc.FlattenObjects(ex.Fields, "", map[string]any{})
+		names := make([]string, 0, len(flat))
 		flagged := 0
-		for k := range ex.Fields {
+		for k := range flat {
 			names = append(names, k)
 			if ex.Sources[k].Review {
 				flagged++
@@ -579,13 +581,36 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 			head += m.th.fg(m.th.success).Render(fmt.Sprintf("  all above %.0f%%", review*100))
 		}
 		out = append(out, head)
+		short := func(k string) (string, string) { // parent path, indented leaf
+			i := strings.LastIndexByte(k, '.')
+			if i < 0 {
+				return "", k
+			}
+			return k[:i], strings.Repeat("  ", strings.Count(k, ".")) + k[i+1:]
+		}
 		nameW := 0
 		for _, k := range names {
-			nameW = max(nameW, len(k))
+			_, leaf := short(k)
+			nameW = max(nameW, len(leaf))
 		}
+		group := ""
 		for _, k := range names {
 			src := ex.Sources[k]
-			val := termtext.SanitizeLine(fmtField(ex.Fields[k]))
+			parent, leaf := short(k)
+			if parent != group {
+				// print each newly entered level: "bill_to", "  address"
+				parts := strings.Split(parent, ".")
+				old := strings.Split(group, ".")
+				same := 0
+				for group != "" && same < min(len(parts), len(old)) && parts[same] == old[same] {
+					same++
+				}
+				for i := same; i < len(parts) && parent != ""; i++ {
+					out = append(out, strings.Repeat(" ", 6)+strings.Repeat("  ", i)+lbl.Render(parts[i]))
+				}
+				group = parent
+			}
+			val := termtext.SanitizeLine(fmtField(flat[k]))
 			var conf string
 			switch {
 			case src.Method == "missing" || src.Method == "":
@@ -600,7 +625,7 @@ func (m *model) extractLines(d *docEntry, w int) []string {
 					conf += m.th.fg(m.th.warning).Render(" review")
 				}
 			}
-			out = append(out, fmt.Sprintf("%s %-*s %s", conf, nameW, k, m.th.bold(m.th.text).Render(termtext.Truncate(val, max(10, w-nameW-16), "…"))))
+			out = append(out, fmt.Sprintf("%s %-*s %s", conf, nameW, leaf, m.th.bold(m.th.text).Render(termtext.Truncate(val, max(10, w-nameW-16), "…"))))
 			if src.Method != "missing" && src.Method != "" {
 				cite := strings.ReplaceAll(src.Method, "_", " ")
 				if src.Page > 0 {
@@ -638,6 +663,12 @@ func fmtField(v any) string {
 		return "—"
 	case []map[string]any:
 		return fmt.Sprintf("%d row(s)", len(t))
+	case []any:
+		parts := make([]string, len(t))
+		for i, x := range t {
+			parts[i] = fmtField(x)
+		}
+		return strings.Join(parts, ", ")
 	case string:
 		return t
 	}

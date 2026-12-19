@@ -246,7 +246,17 @@ func buildBlocks(rows []*row, medH float64) []Block {
 		// --- tables: consecutive multi-cell rows
 		if len(r.cells) >= 2 {
 			j := i + 1
+			runGap := -1.0
 			for j < len(rows) && len(rows[j].cells) >= 2 && rows[j].bbox.Y0-rows[j-1].bbox.Y1 < 3*medH {
+				// a gap well beyond the run's spacing starts a new block
+				// (an address panel followed by the line items)
+				g := math.Max(0, rows[j].bbox.Y0-rows[j-1].bbox.Y1)
+				if runGap >= 0 && g > math.Max(2*runGap, runGap+medH) {
+					break
+				}
+				if runGap < 0 {
+					runGap = g
+				}
 				j++
 			}
 			if j-i >= 2 {

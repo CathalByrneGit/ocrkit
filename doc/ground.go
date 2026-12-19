@@ -10,7 +10,7 @@ import (
 // value is: an explicit "Key: value" pair is stronger evidence than the only
 // date on the page.
 var methodWeight = map[string]float64{
-	"key_value": 1.0, "label": 0.95, "table": 0.92, "pattern": 0.9, "entity": 0.75,
+	"key_value": 1.0, "label": 0.95, "table": 0.92, "pattern": 0.9, "list": 0.9, "section": 0.85, "entity": 0.75,
 }
 
 // ground attaches a citation (page, box, source line) and a confidence to
@@ -18,6 +18,11 @@ var methodWeight = map[string]float64{
 func ground(d *Document, ex *Extraction, opt ExtractOptions) {
 	for name, m := range ex.Sources {
 		m.Confidence = 0
+		if m.Method == "missing" { // asked for but not found
+			m.Review = true
+			ex.Sources[name] = m
+			continue
+		}
 		if m.Method == "table" {
 			if page, box, conf, ok := locateTable(d, m.Raw); ok {
 				m.Page, m.BBox = page, &box
@@ -30,18 +35,42 @@ func ground(d *Document, ex *Extraction, opt ExtractOptions) {
 		if page, box, line, conf, ok := locate(d, m.Raw, m.Page); ok {
 			m.Page, m.BBox, m.Line = page, &box, line
 			m.Confidence = round2(conf * methodWeight[m.Method])
+		} else if page, box, line, conf, ok := locateParts(d, m.Raw, m.Page); ok {
+			m.Page, m.BBox, m.Line = page, &box, line
+			m.Confidence = round2(conf * methodWeight[m.Method])
 		} else if w, ok := methodWeight[m.Method]; ok {
 			m.Confidence = round2(0.6 * w) // found but not traceable to a line
 		}
 		m.Review = opt.ReviewBelow > 0 && m.Confidence < opt.ReviewBelow
 		ex.Sources[name] = m
 	}
-	// Fields that were asked for but not found need review too.
-	for name, v := range ex.Fields {
-		if _, ok := ex.Sources[name]; !ok && v == nil {
-			ex.Sources[name] = FieldMatch{Method: "missing", Review: true}
-		}
+}
+
+// locateParts cites a value joined from several lines ("1 Main Street,
+// Dublin"): every part must be found on one page; the box is their union and
+// the confidence the lowest of their lines.
+func locateParts(d *Document, raw string, page int) (int, ocr.Rect, string, float64, bool) {
+	parts := strings.Split(raw, ", ")
+	if len(parts) < 2 {
+		return 0, ocr.Rect{}, "", 0, false
 	}
+	var box ocr.Rect
+	var lines []string
+	conf := 1.0
+	for i, part := range parts {
+		pg, b, line, c, ok := locate(d, part, page)
+		if !ok || (i > 0 && pg != page) {
+			return 0, ocr.Rect{}, "", 0, false
+		}
+		if i == 0 {
+			page, box = pg, b
+		} else {
+			box = box.Union(b)
+		}
+		lines = append(lines, line)
+		conf = min(conf, c)
+	}
+	return page, box, strings.Join(lines, " / "), conf, true
 }
 
 func round2(f float64) float64 { return float64(int(f*100+0.5)) / 100 }

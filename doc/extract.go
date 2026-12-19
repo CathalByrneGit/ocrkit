@@ -2,7 +2,6 @@ package doc
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"regexp"
 	"sort"
@@ -104,14 +103,33 @@ func keyValues(d *Document) []KV {
 					}
 				}
 			case Table:
+				// side-by-side panels ("Bill To: | Ship To:") are not label/value
+				// columns: only "Key: value" inside a cell counts there
+				panel := len(b.Rows) > 0
+				for _, h := range b.Rows[0] {
+					panel = panel && (h == "" || isSectionHead(h))
+				}
 				for _, r := range b.Rows {
-					// "Label | Value" rows in two-column tables, or "Label:" cells
-					for c := 0; c+1 < len(r); c++ {
+					for c := 0; c < len(r); c++ {
 						k := strings.TrimSpace(r[c])
-						if strings.HasSuffix(k, ":") || (len(r) == 2 && c == 0 && wordCount(k) <= 4 && r[1] != "") {
-							out = append(out, KV{Key: strings.TrimRight(k, ": "), Value: strings.TrimSpace(r[c+1]), Page: p.Number, BBox: b.BBox})
-						} else if m := kvSplit.FindStringSubmatch(k); m != nil {
-							out = append(out, KV{Key: m[1], Value: m[2], Page: p.Number, BBox: b.BBox})
+						// a cell that is itself "Key: value"
+						if m := kvSplit.FindStringSubmatch(k); m != nil {
+							if !strings.HasSuffix(m[2], ":") {
+								out = append(out, KV{Key: m[1], Value: m[2], Page: p.Number, BBox: b.BBox})
+							}
+							continue
+						}
+						if panel || c+1 == len(r) {
+							continue
+						}
+						// "Label: | Value" cells, or "Label | Value" rows of a
+						// two-column table
+						v := strings.TrimSpace(r[c+1])
+						if v == "" || strings.HasSuffix(v, ":") || kvSplit.MatchString(v) {
+							continue
+						}
+						if strings.HasSuffix(k, ":") || (len(r) == 2 && c == 0 && wordCount(k) <= 4) {
+							out = append(out, KV{Key: strings.TrimRight(k, ": "), Value: v, Page: p.Number, BBox: b.BBox})
 						}
 					}
 				}
@@ -317,125 +335,6 @@ func ParseDate(s string, dayFirst bool) (string, bool) {
 
 // ---------- schema ----------
 
-// Field describes one value to extract.
-type Field struct {
-	Name        string            `json:"-"`
-	Type        string            `json:"type"` // string, number, integer, money, date, email, phone, boolean, array
-	Labels      []string          `json:"labels,omitempty"`
-	Pattern     string            `json:"pattern,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Items       map[string]*Field `json:"-"` // for arrays of objects (table rows)
-	re          *regexp.Regexp
-}
-
-// Schema is an ordered set of fields.
-type Schema struct {
-	Fields []*Field
-}
-
-// ParseSchema accepts three formats:
-//
-//	{"invoice_number": "string", "total": "money"}
-//	{"fields": {"total": {"type": "money", "labels": ["amount due"]}}}
-//	JSON Schema: {"type": "object", "properties": {"total": {"type": "number"}}}
-func ParseSchema(data []byte) (*Schema, error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("schema: %w", err)
-	}
-	if p, ok := raw["properties"]; ok {
-		return parseFieldMap(p)
-	}
-	if f, ok := raw["fields"]; ok {
-		return parseFieldMap(f)
-	}
-	return parseFieldMap(data)
-}
-
-func parseFieldMap(data []byte) (*Schema, error) {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("schema: %w", err)
-	}
-	// preserve key order
-	order := jsonKeyOrder(data)
-	s := &Schema{}
-	for _, name := range order {
-		f, err := parseField(name, m[name])
-		if err != nil {
-			return nil, err
-		}
-		s.Fields = append(s.Fields, f)
-	}
-	return s, nil
-}
-
-func parseField(name string, raw json.RawMessage) (*Field, error) {
-	f := &Field{Name: name}
-	var typ string
-	if json.Unmarshal(raw, &typ) == nil {
-		f.Type = typ
-	} else {
-		var obj struct {
-			Type        any             `json:"type"`
-			Format      string          `json:"format"`
-			Labels      []string        `json:"labels"`
-			Aliases     []string        `json:"aliases"`
-			Pattern     string          `json:"pattern"`
-			Description string          `json:"description"`
-			Items       json.RawMessage `json:"items"`
-		}
-		if err := json.Unmarshal(raw, &obj); err != nil {
-			return nil, fmt.Errorf("schema field %s: %w", name, err)
-		}
-		switch t := obj.Type.(type) {
-		case string:
-			f.Type = t
-		case []any: // ["string","null"]
-			for _, x := range t {
-				if s, ok := x.(string); ok && s != "null" {
-					f.Type = s
-				}
-			}
-		}
-		if obj.Format == "date" || obj.Format == "date-time" {
-			f.Type = "date"
-		} else if obj.Format == "email" {
-			f.Type = "email"
-		}
-		f.Labels = append(obj.Labels, obj.Aliases...)
-		f.Pattern, f.Description = obj.Pattern, obj.Description
-		if len(obj.Items) > 0 {
-			var items map[string]json.RawMessage
-			json.Unmarshal(obj.Items, &items)
-			if p, ok := items["properties"]; ok {
-				obj.Items = p
-			}
-			sub, err := parseFieldMap(obj.Items)
-			if err == nil {
-				f.Items = map[string]*Field{}
-				for _, sf := range sub.Fields {
-					f.Items[sf.Name] = sf
-				}
-			}
-			if f.Type == "" {
-				f.Type = "array"
-			}
-		}
-	}
-	if f.Type == "" {
-		f.Type = "string"
-	}
-	if f.Pattern != "" {
-		re, err := regexp.Compile(f.Pattern)
-		if err != nil {
-			return nil, fmt.Errorf("schema field %s: bad pattern: %w", name, err)
-		}
-		f.re = re
-	}
-	return f, nil
-}
-
 func jsonKeyOrder(data []byte) []string {
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	var keys []string
@@ -530,79 +429,7 @@ func labelScore(label, key string) float64 {
 	return s
 }
 
-func (f *Field) labels() []string {
-	l := append([]string{f.Name}, f.Labels...)
-	return l
-}
-
-func fillSchema(d *Document, ex *Extraction, s *Schema, opt ExtractOptions) (map[string]any, map[string]FieldMatch) {
-	vals := map[string]any{}
-	src := map[string]FieldMatch{}
-	full := d.Text()
-	for _, f := range s.Fields {
-		if f.Type == "array" || f.Type == "table" {
-			if rows, raw := fillArray(d, f, opt); rows != nil {
-				vals[f.Name] = rows
-				src[f.Name] = FieldMatch{Method: "table", Raw: raw}
-			} else {
-				vals[f.Name] = []any{}
-			}
-			continue
-		}
-		var found bool
-		// 1. key/value pairs
-		best, bestScore := -1, 0.74
-		for i, kv := range ex.Pairs {
-			for _, l := range f.labels() {
-				if sc := labelScore(l, kv.Key); sc > bestScore {
-					if _, ok := coerce(kv.Value, f, opt); ok {
-						best, bestScore = i, sc
-					}
-				}
-			}
-		}
-		if best >= 0 {
-			v, _ := coerce(ex.Pairs[best].Value, f, opt)
-			vals[f.Name], src[f.Name] = v, FieldMatch{Method: "key_value", Raw: ex.Pairs[best].Value, Page: ex.Pairs[best].Page}
-			found = true
-		}
-		// 2. labelled lines: "Total due 45.00", or label line with value to the right/below
-		if !found {
-			if raw, page, ok := findByLabel(d, f, opt); ok {
-				v, _ := coerce(raw, f, opt)
-				vals[f.Name], src[f.Name] = v, FieldMatch{Method: "label", Raw: raw, Page: page}
-				found = true
-			}
-		}
-		// 3. explicit regex
-		if !found && f.re != nil {
-			if m := f.re.FindStringSubmatch(full); m != nil {
-				raw := m[0]
-				if len(m) > 1 {
-					raw = m[1]
-				}
-				if v, ok := coerce(raw, f, opt); ok {
-					vals[f.Name], src[f.Name] = v, FieldMatch{Method: "pattern", Raw: raw}
-					found = true
-				}
-			}
-		}
-		// 4. typed entity fallback
-		if !found {
-			if e, ok := pickEntity(ex.Entities, f); ok {
-				v, _ := coerce(e.Text, f, opt)
-				vals[f.Name], src[f.Name] = v, FieldMatch{Method: "entity", Raw: e.Text, Page: e.Page}
-				found = true
-			}
-		}
-		if !found {
-			vals[f.Name] = nil
-		}
-	}
-	return vals, src
-}
-
-func findByLabel(d *Document, f *Field, opt ExtractOptions) (string, int, bool) {
+func findByLabel(d *Document, f *Field, labels []string, opt ExtractOptions) (string, int, bool) {
 	type cand struct {
 		raw   string
 		page  int
@@ -612,7 +439,7 @@ func findByLabel(d *Document, f *Field, opt ExtractOptions) (string, int, bool) 
 	for _, p := range d.Pages {
 		for li, l := range p.Lines {
 			low := strings.ToLower(l.Text)
-			for _, lab := range f.labels() {
+			for _, lab := range labels {
 				ls := strings.ToLower(camelToSpace(lab))
 				idx := strings.Index(low, ls)
 				if idx < 0 {
@@ -764,93 +591,4 @@ func coerce(raw string, f *Field, opt ExtractOptions) (any, bool) {
 		}
 		return raw, true
 	}
-}
-
-// fillArray maps the best-matching table onto an array-of-objects field.
-func fillArray(d *Document, f *Field, opt ExtractOptions) ([]map[string]any, string) {
-	tables := d.Tables()
-	if len(tables) == 0 {
-		return nil, ""
-	}
-	var keys []string
-	for k := range f.Items {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	bestT, bestScore := -1, -1.0
-	for ti, t := range tables {
-		score := 0.0
-		for _, k := range keys {
-			for _, h := range t[0] {
-				if labelScore(k, h) >= 0.5 {
-					score++
-					break
-				}
-			}
-		}
-		score += float64(len(t)) * 0.01 // prefer bigger tables on ties
-		if score > bestScore {
-			bestT, bestScore = ti, score
-		}
-	}
-	t := tables[bestT]
-	header := t[0]
-	colFor := map[string]int{}
-	used := map[int]bool{}
-	for _, k := range keys {
-		best, bs := -1, 0.49
-		labels := []string{k}
-		if f.Items[k] != nil {
-			labels = f.Items[k].labels()
-		}
-		for c, h := range header {
-			for _, l := range labels {
-				if sc := labelScore(l, h); sc > bs && !used[c] {
-					best, bs = c, sc
-				}
-			}
-		}
-		if best >= 0 {
-			colFor[k] = best
-			used[best] = true
-		}
-	}
-	var rows []map[string]any
-	if len(keys) == 0 { // untyped array: use header names
-		for _, r := range t[1:] {
-			obj := map[string]any{}
-			for c, h := range header {
-				if c < len(r) {
-					obj[h] = r[c]
-				}
-			}
-			rows = append(rows, obj)
-		}
-		return rows, strings.Join(header, " | ")
-	}
-	for _, r := range t[1:] {
-		obj := map[string]any{}
-		empty := true
-		for _, k := range keys {
-			c, ok := colFor[k]
-			if !ok || c >= len(r) {
-				obj[k] = nil
-				continue
-			}
-			sub := f.Items[k]
-			if sub == nil {
-				sub = &Field{Type: "string"}
-			}
-			if v, ok := coerce(r[c], sub, opt); ok {
-				obj[k] = v
-				empty = false
-			} else {
-				obj[k] = nil
-			}
-		}
-		if !empty {
-			rows = append(rows, obj)
-		}
-	}
-	return rows, strings.Join(header, " | ")
 }

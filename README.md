@@ -28,12 +28,45 @@ Inspired by hosted tools such as LlamaExtract, all of it runs locally:
   how the value was found (`key_value` > `label` > `table` > `pattern` > `entity`).
   Fields below the review threshold (default 0.8), and missing ones, are flagged.
 - **Suggest from a sample.** `ocrkit schema` or the web UI's "Suggest from document"
-  drafts a schema from the key/values and tables found. Edit it in the field builder
+  drafts a schema from the key/values, sections (as nested objects) and tables found. Edit it in the field builder
   or as JSON.
 - **Batch.** `extract -jsonl` writes one JSON record per document. `csv -what records`
   writes one row per document, plus `min_confidence` and `review` columns.
 - **Agents.** `ocrkit mcp` speaks the Model Context Protocol over stdio, with the tools
   `parse_document`, `extract_fields`, `suggest_schema` and `list_models`.
+
+## Schemas
+
+Schemas nest to any depth. Each of these is accepted:
+
+```json
+{
+  "invoice_number": "string",
+  "bill_to": {"name": "string", "address": "string", "email": "email"},
+  "lines": {"type": "array", "items": {"product": {"sku": "string", "name": "string"}, "qty": "integer", "amount": "money"}},
+  "tags": {"type": "array", "items": "string"}
+}
+```
+
+- A plain map of field names to types. A map nested inside it is an object.
+- `{"fields": {...}}` with types, `labels` (the words printed on the page), `pattern`
+  and `items` per field.
+- JSON Schema with `properties`, `items`, `format`, `anyOf` and `$ref`/`$defs`. This
+  means the output of Pydantic's `model_json_schema()` or `zod-to-json-schema` can be
+  used directly.
+
+How nested fields are filled:
+- **Objects.** An object is matched to the section of the page under its label
+  ("Bill to:", "Ship to:"). Its fields are then looked up inside that section only,
+  so two email addresses on one invoice don't get mixed up. Unlabelled lines in a
+  section fill fields called `name` and `address`.
+- **Tables.** An array of objects maps onto table columns. Nested row fields such as
+  `product.sku` match a "SKU" header.
+- **Lists.** An array of a scalar type reads a bullet list under a matching heading,
+  or a table column.
+
+Citations are keyed by dotted path (`bill_to.email`, `lines`). CSV output flattens the
+values the same way: `lines[0].product.sku`.
 
 ## Models and settings
 
