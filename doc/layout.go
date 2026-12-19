@@ -30,6 +30,22 @@ type Block struct {
 	Rows  [][]string `json:"rows,omitempty"`  // table cells, first row = header
 	BBox  ocr.Rect   `json:"bbox"`
 	Lines []int      `json:"lines"` // indices into Page.Lines
+	// Cells is set when a table came from a structure model: each cell
+	// with its spans, lines and box. Rows is still the flat grid.
+	Cells      []Cell `json:"cells,omitempty"`
+	HeaderRows int    `json:"header_rows,omitempty"`
+}
+
+// Cell is one cell of a table read by a structure model.
+type Cell struct {
+	Row     int      `json:"row"`
+	Col     int      `json:"col"`
+	RowSpan int      `json:"row_span"`
+	ColSpan int      `json:"col_span"`
+	Text    string   `json:"text"`
+	Lines   []int    `json:"lines"` // indices into Page.Lines
+	BBox    ocr.Rect `json:"bbox"`
+	Header  bool     `json:"header,omitempty"`
 }
 
 // Page is one analysed page.

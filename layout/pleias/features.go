@@ -178,9 +178,14 @@ func glyphEmb(gemb []float32, dim int, bags [][]int) [][]float32 {
 
 // features builds rel2's 34 features per line: base, rule and visual.
 func features(g *image.Gray, ls []pline) (f [][]float32, bags [][]int) {
+	hr, vr, w, h := ruleMaps(g)
+	return featuresWith(g, ls, hr, vr, w, h)
+}
+
+// featuresWith is features with the page's rule maps already made.
+func featuresWith(g *image.Gray, ls []pline, hr, vr []uint8, w, h int) (f [][]float32, bags [][]int) {
 	b := g.Bounds()
 	base, bags := baseFeats(ls, b.Dx(), b.Dy())
-	hr, vr, w, h := ruleMaps(g)
 	rule := ruleFeats(ls, hr, vr, w, h)
 	vis := visFeats(g, ls)
 	f = make([][]float32, len(ls))
