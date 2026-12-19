@@ -76,6 +76,9 @@ func DefaultDir() string {
 	return "ocrkit-models"
 }
 
+// CacheDir is where the store keeps downloaded models.
+func (s *Store) CacheDir() string { return s.dir() }
+
 func (s *Store) dir() string {
 	if s.Dir != "" {
 		return s.Dir

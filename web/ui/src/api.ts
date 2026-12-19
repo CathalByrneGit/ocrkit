@@ -106,7 +106,11 @@ export interface ModelInfo {
     words: boolean; softmax: boolean; resize: string; calibrated?: string;
   };
 }
-export interface ModelsResponse { packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; sets: ModelSet[] | null; dir: string }
+export interface KnownModel { repo: string; kind: "recognizer" | "detector"; size_mb: number; score: string; note?: string }
+export interface ModelsResponse {
+  packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; sets: ModelSet[] | null; dir: string;
+  known: KnownModel[] | null; known_checked: string;
+}
 
 export interface HubModel {
   id: string;

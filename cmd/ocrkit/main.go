@@ -57,6 +57,7 @@ Models:
   ocrkit models list                       models to use with -model: packs + installed
   ocrkit models info <model>               load a model and show how it is fed and read
   ocrkit models pull <lang>...             download language packs
+  ocrkit models known                      Hugging Face models checked to read well
   ocrkit models search <query> [-all]      search Hugging Face for ONNX models
   ocrkit models files <owner/repo>         list a repo's files
   ocrkit models install <owner/repo> [-p '*.onnx'] [-rev main]
@@ -351,7 +352,17 @@ func runModels(store *models.Store, args []string) error {
 				}
 			}
 		}
-		fmt.Fprintf(tw, "\ncache: %s\n", models.DefaultDir())
+		fmt.Fprintf(tw, "\ncache: %s\n", store.CacheDir())
+	case "known":
+		fmt.Fprintln(tw, "REPO\tKIND\tSIZE\tREAD RIGHT\tNOTE")
+		for _, k := range models.KnownModels {
+			kind := "reads text"
+			if k.Kind == "detector" {
+				kind = "finds lines (-det)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\t%s\n", k.Repo, kind, k.SizeMB, k.Score, k.Note)
+		}
+		fmt.Fprintf(tw, "\nchecked %s.\ninstall: ocrkit models install <repo>\n", models.KnownChecked)
 	case "info":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: ocrkit models info <model>")

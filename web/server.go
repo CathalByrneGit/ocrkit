@@ -181,7 +181,8 @@ func (s *server) listModels(w http.ResponseWriter, r *http.Request) {
 		}
 		ps = append(ps, packView{p.Name, p.Covers, st, p.SizeMB()})
 	}
-	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "choices": s.store.Choices(), "sets": s.store.Sets(), "dir": models.DefaultDir()})
+	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "choices": s.store.Choices(), "sets": s.store.Sets(), "dir": s.store.CacheDir(),
+		"known": models.KnownModels, "known_checked": models.KnownChecked})
 }
 
 func (s *server) pull(w http.ResponseWriter, r *http.Request) {

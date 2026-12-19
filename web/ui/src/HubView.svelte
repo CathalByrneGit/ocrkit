@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Button, Card, Checkbox, Chip, EmptyState, Notice, SearchInput, Spinner } from "@kenn-io/kit-ui";
+  import { Button, Card, Checkbox, Chip, EmptyState, Notice, SearchInput, SegmentedControl, Spinner } from "@kenn-io/kit-ui";
   import { ExternalLink, Download, Heart, HardDrive, Check } from "@lucide/svelte";
-  import type { HubModel, Info, Installed, ModelsResponse, RepoFiles } from "./api";
+  import type { HubModel, Info, Installed, KnownModel, ModelsResponse, RepoFiles } from "./api";
   import { api, compact, fileRole, mb, packFiles, postJSON, roleName } from "./api";
 
   interface Props {
@@ -46,15 +46,29 @@
   const usable = $derived(selected ? (models?.sets ?? []).filter((s) => s.kind === "installed" && s.repo === selected!.id && s.compatible) : []);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-  async function search() {
+  // Left pane: the checked list, or search results.
+  let pane = $state<"known" | "results">("known");
+  const known = $derived(models?.known ?? []);
+  const knownGroups = $derived([
+    { title: "Read text", hint: "use as the model", items: known.filter((k) => k.kind === "recognizer") },
+    { title: "Find lines", hint: "use under Override parts", items: known.filter((k) => k.kind === "detector") },
+  ]);
+
+  async function search(opts: { pick?: boolean; prefer?: string } = {}) {
     searching = true;
     error = "";
+    if (opts.pick !== false && !opts.prefer) pane = "results";
     try {
       hits = await api<HubModel[]>(`/api/hub/search?q=${encodeURIComponent(query)}${all ? "&all=1" : ""}`);
-      if (hits.length) select(hits[0]);
+      if (opts.pick === false) return;
+      const want = opts.prefer ? hits.find((h) => h.id === opts.prefer) : hits[0];
+      if (want) select(want);
+      else if (opts.prefer) select(bare(opts.prefer));
       else selected = null;
     } catch (e) {
-      error = (e as Error).message;
+      // a known repo opens without its search stats
+      if (opts.prefer) select(bare(opts.prefer));
+      else error = (e as Error).message;
     } finally {
       searching = false;
     }
@@ -90,8 +104,15 @@
     }
   }
 
+  const bare = (id: string): HubModel => ({ id, downloads: -1, likes: 0, tags: null, pipeline_tag: "", lastModified: "", url: `${info?.hub_url ?? "https://huggingface.co"}/${id}`, used_storage: 0 });
+
+  function pickKnown(k: KnownModel) {
+    query = k.repo;
+    search({ prefer: k.repo });
+  }
+
   $effect(() => {
-    if (hits === null) search();
+    if (hits === null) search({ pick: false });
   });
 </script>
 
@@ -100,13 +121,41 @@
     <SearchInput bind:value={query} placeholder="Search ONNX models: paddleocr, layout, table, ocr…" block
       onkeydown={(e) => e.key === "Enter" && search()} ariaLabel="Search Hugging Face" />
     <Checkbox bind:checked={all} label="Include repos not tagged ONNX" />
-    <Button tone="info" surface="solid" busy={searching} busyLabel="Searching" label="Search" onclick={search} />
+    <Button tone="info" surface="solid" busy={searching} busyLabel="Searching" label="Search" onclick={() => search()} />
   </div>
   {#if error}<Notice tone="error" message={error} />{/if}
 
-  <div class={["layout", hits?.length === 0 && "single"]}>
-    <Card level="raised" padding="sm" title={hits ? `${hits.length} result${hits.length === 1 ? "" : "s"}` : "Results"} class="results">
-      {#if hits === null}
+  <div class={["layout", pane === "results" && hits?.length === 0 && "single"]}>
+    <Card level="raised" padding="sm" class="results">
+      <div class="pane-switch">
+        <SegmentedControl ariaLabel="Show" value={pane} onchange={(v) => (pane = v as "known" | "results")}
+          options={[{ value: "known", label: `Known to work${known.length ? ` ${known.length}` : ""}` }, { value: "results", label: hits ? `Results ${hits.length}` : "Results" }]} />
+      </div>
+      {#if pane === "known"}
+        {#each knownGroups as g}
+          {#if g.items.length}
+            <h3 class="group">{g.title} <span class="muted">· {g.hint}</span></h3>
+            <ul class="hits" aria-label={g.title}>
+              {#each g.items as k (k.repo)}
+                <li class={["hit", selected?.id === k.repo && "on"]}>
+                  <button type="button" class="pick" aria-current={selected?.id === k.repo ? "true" : undefined} onclick={() => pickKnown(k)}>
+                    <span class="id">{k.repo}</span>
+                    <span class="sub">
+                      {#if have.has(k.repo)}<span class="mark" title="Installed on this computer"><Check size={12} aria-hidden="true" /> installed</span>{/if}
+                      <span class="muted">{k.size_mb} MB</span>
+                      <span class={["muted", k.score.split("/")[0] !== k.score.split("/")[1] && "fair"]} title="Strings read right on the test invoices">{k.score} read right</span>
+                      {#if k.note}<span class="muted note">{k.note}</span>{/if}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {:else}
+          <p class="muted small">The list loads with the models.</p>
+        {/each}
+        {#if models?.known_checked}<p class="muted checked">Checked {models.known_checked}. Other models may run too: search for them.</p>{/if}
+      {:else if hits === null}
         <div class="center"><Spinner label="Searching" /></div>
       {:else if !hits.length}
         <EmptyState title="No models found" description="Try a broader query, or include repos not tagged ONNX." />
@@ -131,15 +180,15 @@
       {/if}
     </Card>
 
-    {#if hits?.length !== 0}
+    {#if pane === "known" || hits?.length !== 0}
     <Card level="raised" class="detail">
       {#if !selected}
-        <EmptyState title="Pick a repository" description="Its files are listed here; install the ONNX models you want." />
+        <EmptyState title="Pick a repository" description="Start from one known to work, or search. Its files are listed here, and you install the ones you want." />
       {:else}
         <div class="stack">
           <div>
             <h2 class="title">{selected.id}</h2>
-            <span class="muted small">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes · updated {new Date(selected.lastModified).toLocaleDateString()} ·
+            <span class="muted small">{#if selected.downloads >= 0}{selected.downloads.toLocaleString()} downloads · {selected.likes} likes · updated {new Date(selected.lastModified).toLocaleDateString()} ·{/if}
               <a class="ext" href={selected.url} target="_blank" rel="noopener">Open on Hugging Face <ExternalLink size={12} /></a></span>
           </div>
           {#if mine && !installed}
@@ -219,6 +268,13 @@
   .id { font-weight: 500; font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { display: flex; gap: var(--space-2); align-items: center; font-size: var(--font-size-xs); }
   .stat { display: inline-flex; align-items: center; gap: 3px; }
+  .pane-switch { margin-bottom: var(--space-2); }
+  .group { margin: var(--space-3) 0 var(--space-1); font-size: var(--font-size-sm); font-weight: 600; }
+  .group .muted { font-weight: 400; }
+  .group + .hits { margin-top: 0; margin-bottom: 0; }
+  .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .fair { color: var(--accent-amber); }
+  .checked { font-size: var(--font-size-xs); margin: var(--space-3) 0 0; }
   .layout.single { grid-template-columns: minmax(0, 520px); }
   .mark { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-green); font-size: var(--font-size-xs); }
   .have { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md, 6px);

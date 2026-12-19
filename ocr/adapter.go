@@ -115,10 +115,26 @@ func ParseConfigFor(data []byte, model string) ModelConfig {
 		}
 		return cfg
 	}
-	// YAML: only flat "key: value" lines are needed here
+	// YAML: flat "key: value" lines, plus a block list under a vocab key
+	// (PaddleX's PostProcess.character_dict).
 	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	listIndent := -1 // indentation of the vocab key whose list is being read
 	for sc.Scan() {
-		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), ":")
+		line := sc.Text()
+		if listIndent >= 0 {
+			trimmed := strings.TrimLeft(line, " ")
+			indent := len(line) - len(trimmed)
+			if item, ok := strings.CutPrefix(trimmed, "- "); ok && indent >= listIndent {
+				cfg.Vocab = append(cfg.Vocab, yamlScalar(item))
+				continue
+			}
+			if trimmed == "-" && indent >= listIndent {
+				continue // an empty item: null
+			}
+			listIndent = -1
+		}
+		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
 		if !ok {
 			continue
 		}
@@ -127,6 +143,10 @@ func ParseConfigFor(data []byte, model string) ModelConfig {
 			v = strings.TrimSpace(v[:i])
 		}
 		for _, vk := range vocabKeys {
+			if k == vk && len(cfg.Vocab) == 0 && v == "" {
+				listIndent = len(line) - len(strings.TrimLeft(line, " "))
+				continue
+			}
 			if k == vk && len(cfg.Vocab) == 0 {
 				if uq, err := strconv.Unquote(v); err == nil {
 					v = uq
@@ -186,7 +206,23 @@ func pickList(lists map[string][]string, model string) string {
 	return best
 }
 
-var vocabKeys = []string{"character", "characters", "character_set", "charset", "vocab", "alphabet", "chars"}
+var vocabKeys = []string{"character", "characters", "character_set", "charset", "vocab", "alphabet", "chars", "character_dict"}
+
+// yamlScalar reads one plain, single-quoted (quotes doubled) or
+// double-quoted (backslash escapes) YAML scalar.
+func yamlScalar(v string) string {
+	v = strings.TrimRight(v, " \t\r")
+	switch {
+	case len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'':
+		return strings.ReplaceAll(v[1:len(v)-1], "''", "'")
+	case len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"':
+		if uq, err := strconv.Unquote(v); err == nil {
+			return uq
+		}
+		return v[1 : len(v)-1]
+	}
+	return v
+}
 
 func splitVocab(s string) []string {
 	if strings.Contains(s, "\n") {
