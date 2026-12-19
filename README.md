@@ -168,9 +168,6 @@ make web      # rebuild the web UI
 make dist     # cross-compile for linux, darwin and windows on amd64 and arm64
 ```
 
-While the repositories are private, Go needs to know not to use the public
-module proxy: `export GOPRIVATE=github.com/CathalByrneGit`.
-
 To work on goonnx and ocrkit together, clone them side by side and use a
 workspace, so ocrkit builds against your local goonnx:
 
