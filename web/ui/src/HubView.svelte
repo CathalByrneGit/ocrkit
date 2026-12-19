@@ -1,11 +1,17 @@
 <script lang="ts">
   import { Button, Card, Checkbox, Chip, EmptyState, Notice, SearchInput, Spinner } from "@kenn-io/kit-ui";
-  import { ExternalLink, Download, Heart, HardDrive, PackagePlus } from "@lucide/svelte";
-  import type { HubModel, Info, Installed, RepoFiles } from "./api";
-  import { api, compact, mb, postJSON } from "./api";
+  import { ExternalLink, Download, Heart, HardDrive, Check } from "@lucide/svelte";
+  import type { HubModel, Info, Installed, ModelsResponse, RepoFiles } from "./api";
+  import { api, compact, fileRole, mb, packFiles, postJSON, roleName } from "./api";
 
-  interface Props { info: Info | null; oninstalled: () => void }
-  let { info, oninstalled }: Props = $props();
+  interface Props {
+    info: Info | null;
+    models: ModelsResponse | null;
+    onuse: (id: string) => void;
+    onmodels: () => void;
+    oninstalled: () => void;
+  }
+  let { info, models, onuse, onmodels, oninstalled }: Props = $props();
 
   let query = $state("paddleocr");
   let all = $state(false);
@@ -30,6 +36,15 @@
   const onnxCount = $derived(onnxFiles.length);
   const onnxSize = $derived(onnxFiles.reduce((n, f) => n + f.size, 0));
   const pickedSize = $derived(files?.files.filter((f) => chosen[f.path]).reduce((n, f) => n + f.size, 0) ?? 0);
+
+  // Repos with files of their own here (the pack repo's pack files don't count).
+  const have = $derived.by(() => {
+    const own = packFiles(models);
+    return new Map((models?.installed ?? []).filter((i) => i.files.some((f) => !own.get(i.repo)?.has(f.path))).map((i) => [i.repo, i]));
+  });
+  const mine = $derived(selected ? have.get(selected.id) : undefined);
+  const usable = $derived(selected ? (models?.sets ?? []).filter((s) => s.kind === "installed" && s.repo === selected!.id && s.compatible) : []);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
   async function search() {
     searching = true;
@@ -85,11 +100,11 @@
     <SearchInput bind:value={query} placeholder="Search ONNX models: paddleocr, layout, table, ocr…" block
       onkeydown={(e) => e.key === "Enter" && search()} ariaLabel="Search Hugging Face" />
     <Checkbox bind:checked={all} label="Include repos not tagged ONNX" />
-    <Button tone="info" surface="solid" busy={searching} onclick={search}>Search</Button>
+    <Button tone="info" surface="solid" busy={searching} busyLabel="Searching" label="Search" onclick={search} />
   </div>
   {#if error}<Notice tone="error" message={error} />{/if}
 
-  <div class="layout">
+  <div class={["layout", hits?.length === 0 && "single"]}>
     <Card level="raised" padding="sm" title={hits ? `${hits.length} result${hits.length === 1 ? "" : "s"}` : "Results"} class="results">
       {#if hits === null}
         <div class="center"><Spinner label="Searching" /></div>
@@ -102,6 +117,7 @@
               <button type="button" class="pick" aria-current={selected?.id === m.id ? "true" : undefined} onclick={() => select(m)}>
                 <span class="id">{m.id}</span>
                 <span class="sub">
+                  {#if have.has(m.id)}<span class="mark" title="Installed on this computer"><Check size={12} aria-hidden="true" /> installed</span>{/if}
                   {#if likelyUnsupported(m)}<Chip size="xs" tone="warning" uppercase={false} title="Encoder-decoder and vision-language models don't run on goonnx yet">likely unsupported</Chip>
                   {:else if m.pipeline_tag}<Chip size="xs" tone="muted" uppercase={false}>{m.pipeline_tag}</Chip>{/if}
                   <span class="muted stat"><Download size={11} /> {compact(m.downloads)}</span>
@@ -109,15 +125,13 @@
                   {#if m.used_storage}<span class="muted stat" title="Storage on Hugging Face (all files and revisions)"><HardDrive size={11} /> {mb(m.used_storage)}</span>{/if}
                 </span>
               </button>
-              <a class="ext open" href={m.url} target="_blank" rel="noopener" title="Open {m.id} on Hugging Face" aria-label="Open {m.id} on Hugging Face">
-                <ExternalLink size={15} />
-              </a>
             </li>
           {/each}
         </ul>
       {/if}
     </Card>
 
+    {#if hits?.length !== 0}
     <Card level="raised" class="detail">
       {#if !selected}
         <EmptyState title="Pick a repository" description="Its files are listed here; install the ONNX models you want." />
@@ -125,23 +139,30 @@
         <div class="stack">
           <div>
             <h2 class="title">{selected.id}</h2>
-            <a class="ext" href={selected.url} target="_blank" rel="noopener">{selected.url} <ExternalLink size={13} /></a>
+            <span class="muted small">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes · updated {new Date(selected.lastModified).toLocaleDateString()} ·
+              <a class="ext" href={selected.url} target="_blank" rel="noopener">Open on Hugging Face <ExternalLink size={12} /></a></span>
           </div>
+          {#if mine && !installed}
+            <div class="have">
+              <Check size={15} aria-hidden="true" />
+              <span>Installed{files && files.revision !== mine.revision ? "; Hugging Face has a newer revision" : ""}.</span>
+              <span class="spacer"></span>
+              {#if usable[0]}<Button size="sm" surface="outline" label="Use for OCR" onclick={() => onuse(usable[0].id)} />{/if}
+              <Button size="sm" surface="outline" label="See under Models" onclick={onmodels} />
+            </div>
+          {/if}
           {#if likelyUnsupported(selected)}
             <Notice tone="warning" variant="inline" message="This looks like an encoder-decoder or vision-language model. ocrkit runs detector + CTC recogniser pairs, so it probably won't read with this one." />
           {/if}
-          <div class="row">
-            {#if selected.pipeline_tag}<Chip size="sm" tone="info" uppercase={false}>{selected.pipeline_tag}</Chip>{/if}
-            <span class="muted small">{selected.downloads.toLocaleString()} downloads · {selected.likes} likes{selected.used_storage ? ` · ${mb(selected.used_storage)} on Hugging Face` : ""} · updated {new Date(selected.lastModified).toLocaleDateString()}</span>
-          </div>
-          {#if selected.tags?.length}
+          {#if selected.pipeline_tag || selected.tags?.length}
             <div class="row tags">
-              {#each selected.tags.filter((t) => !t.includes(":")).slice(0, 16) as t}<Chip size="xs" tone="neutral" uppercase={false}>{t}</Chip>{/each}
+              {#if selected.pipeline_tag}<Chip size="xs" tone="info" uppercase={false}>{selected.pipeline_tag}</Chip>{/if}
+              {#each (selected.tags ?? []).filter((t) => !t.includes(":") && t !== selected?.pipeline_tag).slice(0, 14) as t}<Chip size="xs" tone="neutral" uppercase={false}>{t}</Chip>{/each}
             </div>
           {/if}
 
-          <h3 class="section-title">Files {#if files}<span class="muted mono">@{files.revision.slice(0, 7)}</span>
-            <span class="muted totals">{files.files.length} files · {mb(totalSize)} · {onnxCount} ONNX ({mb(onnxSize)})</span>{/if}</h3>
+          <h3 class="files-head">Files
+            {#if files}<span class="muted totals">{plural(files.files.length, "file")} · {mb(totalSize)}{onnxCount ? ` · ${onnxCount} ONNX (${mb(onnxSize)})` : ""}</span>{/if}</h3>
           {#if filesError}
             <Notice tone="error" variant="inline" message={filesError} />
           {:else if !files}
@@ -153,32 +174,34 @@
                   <Checkbox bind:checked={chosen[f.path]}>
                     <code class={[!wanted(f.path) && "muted"]}>{f.path}</code>
                   </Checkbox>
+                  {#if fileRole(f.path)}<span class="muted role">{roleName[fileRole(f.path) as "det"]}</span>{/if}
                   <span class="muted size">{mb(f.size)}</span>
-                  <a class="ext" href="{files.url}/blob/{files.revision}/{f.path}" target="_blank" rel="noopener" aria-label="Open {f.path} on Hugging Face"><ExternalLink size={12} /></a>
                 </li>
               {/each}
             </ul>
             <div class="row">
-              <Button tone="info" surface="solid" busy={installing} busyLabel="Downloading" disabled={!picked.length} onclick={install}>
-                <PackagePlus size={16} /> Install {picked.length} file{picked.length === 1 ? "" : "s"} ({mb(pickedSize)})
-              </Button>
-              <span class="muted hint">Each .onnx file is checked against goonnx's operator set.</span>
+              <Button tone="info" surface="solid" busy={installing} busyLabel="Downloading {mb(pickedSize)}" disabled={!picked.length} onclick={install}
+                label={picked.length ? `${mine ? "Install again" : "Install"}: ${plural(picked.length, "file")}, ${mb(pickedSize)}` : "Pick files to install"} />
+              <span class="muted hint">{installing ? `Downloading ${mb(pickedSize)}; large models take a while.` : "Each .onnx file is checked to see whether it runs on goonnx."}</span>
             </div>
             {#if installError}<Notice tone="error" variant="inline" message={installError} />{/if}
             {#if installed}
               {@const bad = (installed.models ?? []).filter((m) => !m.compatible)}
               <Notice
                 tone={bad.length ? "warning" : "success"}
-                title="Installed {installed.files.length} file(s)"
+                title="Installed {plural(installed.files.length, "file")}"
                 message={bad.length
-                  ? `${bad.length} model(s) use operators goonnx does not support yet: ${[...new Set(bad.flatMap((m) => m.unsupported ?? []))].join(", ")}`
-                  : (installed.models ?? []).length ? "Every model runs on goonnx." : "No ONNX models in the selection."}
+                  ? `${plural(bad.length, "model")} use${bad.length === 1 ? "s" : ""} operators goonnx doesn't support yet: ${[...new Set(bad.flatMap((m) => m.unsupported ?? []))].join(", ")}`
+                  : usable.length ? "It runs on goonnx and is ready to read with." : (installed.models ?? []).length ? "It runs on goonnx. Use its parts under Process › Model › Override parts." : "No ONNX models in the selection."}
+                actionLabel={usable[0] ? "Use for OCR" : "See under Models"}
+                onaction={() => (usable[0] ? onuse(usable[0].id) : onmodels())}
               />
             {/if}
           {/if}
         </div>
       {/if}
     </Card>
+    {/if}
   </div>
 </div>
 
@@ -196,7 +219,14 @@
   .id { font-weight: 500; font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { display: flex; gap: var(--space-2); align-items: center; font-size: var(--font-size-xs); }
   .stat { display: inline-flex; align-items: center; gap: 3px; }
-  .open { padding: var(--space-2) var(--space-3); }
+  .layout.single { grid-template-columns: minmax(0, 520px); }
+  .mark { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-green); font-size: var(--font-size-xs); }
+  .have { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md, 6px);
+    background: color-mix(in srgb, var(--accent-green) 9%, transparent); color: var(--text-primary); font-size: var(--font-size-sm); }
+  .have :global(svg) { color: var(--accent-green); }
+  .spacer { flex: 1; }
+  .files-head { margin: 0; font-size: var(--font-size-md, 14px); font-weight: 600; }
+  .role { font-size: var(--font-size-xs); white-space: nowrap; }
   .title { margin: 0 0 2px; font-size: var(--font-size-lg); overflow-wrap: anywhere; }
   .small { font-size: var(--font-size-sm); }
   .tags { gap: 4px; }
@@ -204,5 +234,5 @@
   .files li { display: flex; align-items: center; gap: var(--space-2); padding: 3px 0; }
   .size { margin-left: auto; font-size: var(--font-size-xs); white-space: nowrap; }
   .hint { font-size: var(--font-size-xs); }
-  .totals { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: var(--space-2); }
+  .totals { font-weight: 400; font-size: var(--font-size-sm); margin-left: var(--space-2); }
 </style>

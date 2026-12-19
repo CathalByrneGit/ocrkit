@@ -21,14 +21,15 @@
   });
 
   const tail = (ref: string, n = 2) => ref.replace(/^hf:/, "").split("/").slice(-n).join("/");
+  // Short labels: the menu is as narrow as the rail. Downloaded state is the dot.
   function label(s: ModelSet): string {
-    if (s.kind === "pack") return s.ready ? `${s.name} · ${s.covers}` : `${s.name} · ${s.covers} — downloads ${mb(s.size)}`;
-    return `${s.name} · ${mb(s.size)}${s.compatible ? "" : " · unsupported"}`;
+    if (s.kind === "pack") return s.ready ? `${s.name} · ${s.covers}` : `${s.name} (${mb(s.size)} download) · ${s.covers}`;
+    return `${s.name.split("/").pop()} · Hugging Face${s.compatible ? "" : ", unsupported"}`;
   }
   const options = $derived(
     sets.map((s) => ({
       value: s.id,
-      label: (s.kind === "pack" ? "Language pack: " : "Installed: ") + label(s),
+      label: label(s),
       triggerLabel: s.kind === "pack" ? s.name : s.name.split("/").pop()!,
       disabled: !s.compatible,
       indicator: !s.compatible
@@ -36,7 +37,7 @@
         : s.problems?.length
           ? { tone: "warning" as const, title: s.problems.join("; ") }
           : s.ready
-            ? { tone: "success" as const, title: "ready" }
+            ? { tone: "success" as const, title: "downloaded" }
             : undefined,
     })),
   );

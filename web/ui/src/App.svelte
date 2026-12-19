@@ -15,6 +15,19 @@
   let active = $state(location.hash.slice(1) || "process");
   let info = $state<Info | null>(null);
   let models = $state<ModelsResponse | null>(null);
+  // The OCR model lives here so Models and Hugging Face can hand one to Process.
+  let model = $state("english");
+  // Views stay mounted once opened, so switching tabs keeps the document,
+  // the result and the search.
+  let opened = $state<Record<string, boolean>>({});
+  $effect(() => {
+    opened[active] = true;
+  });
+
+  function use(id: string) {
+    model = id;
+    active = "process";
+  }
 
   async function refreshModels() {
     models = await api<ModelsResponse>("/api/models");
@@ -49,12 +62,14 @@
   </TopBar>
 
   <main>
-    {#if active === "models"}
-      <ModelsView {models} {info} onchange={refreshModels} />
-    {:else if active === "hub"}
-      <HubView {info} oninstalled={refreshModels} />
-    {:else}
-      <ProcessView {info} {models} onmodels={refreshModels} />
+    {#if opened.process}
+      <div hidden={active !== "process"}><ProcessView {info} {models} bind:model onmodels={refreshModels} /></div>
+    {/if}
+    {#if opened.models}
+      <div hidden={active !== "models"}><ModelsView {models} {info} {model} onuse={use} onbrowse={() => (active = "hub")} onchange={refreshModels} /></div>
+    {/if}
+    {#if opened.hub}
+      <div hidden={active !== "hub"}><HubView {info} {models} onuse={use} onmodels={() => (active = "models")} oninstalled={refreshModels} /></div>
     {/if}
   </main>
 </div>

@@ -141,3 +141,31 @@ export function confTone(c: number, review: number): "success" | "warning" | "da
 export function compact(n: number): string {
   return new Intl.NumberFormat(undefined, { notation: "compact" }).format(n);
 }
+
+/** Repo-relative paths the language packs use, per repo: these files are
+ * the packs' own, not something the user installed. */
+export function packFiles(m: ModelsResponse | null): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const s of m?.sets ?? []) {
+    if (s.kind !== "pack" || !s.repo) continue;
+    const own = out.get(s.repo) ?? new Set<string>();
+    for (const ref of [s.det, s.rec, s.dict]) {
+      const pre = `hf:${s.repo}/`;
+      if (ref?.startsWith(pre)) own.add(ref.slice(pre.length));
+    }
+    out.set(s.repo, own);
+  }
+  return out;
+}
+
+/** What a file is for, guessed from its name (mirrors models.Role). */
+export function fileRole(p: string): "det" | "rec" | "dict" | "" {
+  const base = p.split("/").pop() ?? p;
+  if (p.endsWith(".txt")) return /dict|charset|keys|vocab|alphabet/i.test(base) || p.includes("languages/") ? "dict" : "";
+  if (!p.endsWith(".onnx")) return "";
+  if (/(^|[^a-z])(det|detect|detection|dbnet|db)([^a-z]|$)/i.test(p)) return "det";
+  if (/(^|[^a-z])(rec|recog|recognition|ctc|svtr|crnn)([^a-z]|$)/i.test(p)) return "rec";
+  return "";
+}
+
+export const roleName = { det: "finds text lines", rec: "reads text", dict: "character list" } as const;

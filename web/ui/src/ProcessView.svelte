@@ -13,11 +13,10 @@
   import Citation from "./Citation.svelte";
   import { checkSchema, flattenObjects, hasValue, parseSchema, schemaPaths } from "./schema";
 
-  interface Props { info: Info | null; models: ModelsResponse | null; onmodels: () => void }
-  let { info, models, onmodels }: Props = $props();
+  interface Props { info: Info | null; models: ModelsResponse | null; model: string; onmodels: () => void }
+  let { info, models, model = $bindable(), onmodels }: Props = $props();
 
   let file = $state<File | null>(null);
-  let model = $state("english");
   let det = $state("");
   let rec = $state("");
   let dict = $state("");
