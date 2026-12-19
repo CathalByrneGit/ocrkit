@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ocrkit/ocrkit/models"
+	"github.com/CathalByrneGit/ocrkit/models"
 )
 
 func TestProtocol(t *testing.T) {

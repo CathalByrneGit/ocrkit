@@ -3,8 +3,8 @@ package app
 import (
 	"slices"
 
-	"github.com/ocrkit/ocrkit/doc"
-	"github.com/ocrkit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/doc"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 // Settings are the per-run knobs shown under "Advanced settings".

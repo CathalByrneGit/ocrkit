@@ -11,9 +11,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ocrkit/ocrkit/app"
-	"github.com/ocrkit/ocrkit/doc"
-	"github.com/ocrkit/ocrkit/models"
+	"github.com/CathalByrneGit/ocrkit/app"
+	"github.com/CathalByrneGit/ocrkit/doc"
+	"github.com/CathalByrneGit/ocrkit/models"
 )
 
 const protocolVersion = "2025-06-18"

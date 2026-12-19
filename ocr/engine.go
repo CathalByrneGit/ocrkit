@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode"
 
-	onnx "github.com/ocrkit/goonnx"
+	onnx "github.com/CathalByrneGit/goonnx"
 )
 
 // Word is a whitespace-delimited token with an estimated box.

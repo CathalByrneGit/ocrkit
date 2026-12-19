@@ -3,7 +3,7 @@ package doc
 import (
 	"strings"
 
-	"github.com/ocrkit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 // methodWeight scales OCR confidence by how reliable each way of finding a

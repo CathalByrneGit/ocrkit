@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	onnx "github.com/ocrkit/goonnx"
-	"github.com/ocrkit/ocrkit/hub"
+	onnx "github.com/CathalByrneGit/goonnx"
+	"github.com/CathalByrneGit/ocrkit/hub"
 )
 
 // Set is one model to choose: a text recogniser together with the detector

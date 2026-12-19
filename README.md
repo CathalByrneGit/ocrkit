@@ -2,7 +2,7 @@
 
 A portable OCR toolkit in one static Go binary: OCR, image or PDF to Markdown,
 plain text, JSON, schema-driven field extraction and CSV export. It runs
-PaddleOCR models on [goonnx](../goonnx), a pure-Go ONNX runtime, and can search
+PaddleOCR models on [goonnx](https://github.com/CathalByrneGit/goonnx), a pure-Go ONNX runtime, and can search
 and install ONNX models from Hugging Face.
 
 ```sh
@@ -156,8 +156,24 @@ proxies `/api` to port 8080.
 ## Build
 
 ```sh
+go install github.com/CathalByrneGit/ocrkit/cmd/ocrkit@latest
+```
+
+Or from a checkout:
+
+```sh
 make build    # bin/ocrkit, models download on first use
 make embed    # offline binary with a language pack compiled in
 make web      # rebuild the web UI
 make dist     # cross-compile for linux, darwin and windows on amd64 and arm64
+```
+
+While the repositories are private, Go needs to know not to use the public
+module proxy: `export GOPRIVATE=github.com/CathalByrneGit`.
+
+To work on goonnx and ocrkit together, clone them side by side and use a
+workspace, so ocrkit builds against your local goonnx:
+
+```sh
+go work init ./ocrkit ./goonnx
 ```

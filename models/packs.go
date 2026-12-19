@@ -3,7 +3,7 @@ package models
 import (
 	"sort"
 
-	"github.com/ocrkit/ocrkit/hub"
+	"github.com/CathalByrneGit/ocrkit/hub"
 )
 
 // Built-in language packs: PaddleOCR (Apache-2.0) converted to ONNX, pinned.

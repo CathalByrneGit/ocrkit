@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ocrkit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 // scope is the part of a document a set of fields is searched in: the whole

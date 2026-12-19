@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	onnx "github.com/ocrkit/goonnx"
+	onnx "github.com/CathalByrneGit/goonnx"
 )
 
 // DetOptions configures the DB text detector post-processing.

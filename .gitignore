@@ -3,3 +3,5 @@ dist/
 models/assets/*
 !models/assets/.keep
 web/ui/node_modules/
+go.work
+go.work.sum

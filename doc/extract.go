@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/ocrkit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 // KV is a key/value pair found in the document.

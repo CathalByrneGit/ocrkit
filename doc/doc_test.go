@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ocrkit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 func line(text string, x0, y0, x1, y1 float64) ocr.Line {

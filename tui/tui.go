@@ -16,10 +16,10 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/ocrkit/ocrkit/app"
-	"github.com/ocrkit/ocrkit/doc"
-	"github.com/ocrkit/ocrkit/hub"
-	"github.com/ocrkit/ocrkit/models"
+	"github.com/CathalByrneGit/ocrkit/app"
+	"github.com/CathalByrneGit/ocrkit/doc"
+	"github.com/CathalByrneGit/ocrkit/hub"
+	"github.com/CathalByrneGit/ocrkit/models"
 )
 
 // Run starts the TUI; files are queued for OCR immediately.

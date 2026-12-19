@@ -13,14 +13,14 @@ import (
 	"text/tabwriter"
 	"time"
 
-	onnx "github.com/ocrkit/goonnx"
-	"github.com/ocrkit/ocrkit/app"
-	"github.com/ocrkit/ocrkit/doc"
-	"github.com/ocrkit/ocrkit/hub"
-	"github.com/ocrkit/ocrkit/mcp"
-	"github.com/ocrkit/ocrkit/models"
-	"github.com/ocrkit/ocrkit/tui"
-	"github.com/ocrkit/ocrkit/web"
+	onnx "github.com/CathalByrneGit/goonnx"
+	"github.com/CathalByrneGit/ocrkit/app"
+	"github.com/CathalByrneGit/ocrkit/doc"
+	"github.com/CathalByrneGit/ocrkit/hub"
+	"github.com/CathalByrneGit/ocrkit/mcp"
+	"github.com/CathalByrneGit/ocrkit/models"
+	"github.com/CathalByrneGit/ocrkit/tui"
+	"github.com/CathalByrneGit/ocrkit/web"
 )
 
 var version = "0.1.0"

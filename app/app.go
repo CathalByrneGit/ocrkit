@@ -7,9 +7,9 @@ import (
 	"image"
 	"time"
 
-	"github.com/ocrkit/ocrkit/doc"
-	"github.com/ocrkit/ocrkit/models"
-	"github.com/ocrkit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/doc"
+	"github.com/CathalByrneGit/ocrkit/models"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 // Request describes one document to process.

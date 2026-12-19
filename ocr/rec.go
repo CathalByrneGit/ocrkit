@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	onnx "github.com/ocrkit/goonnx"
+	onnx "github.com/CathalByrneGit/goonnx"
 )
 
 // Recognizer reads text from cropped line images with any CTC recognition

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	onnx "github.com/ocrkit/goonnx"
+	onnx "github.com/CathalByrneGit/goonnx"
 )
 
 // Adapter describes how images are fed to a model and how its output is

@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	onnx "github.com/ocrkit/goonnx"
-	"github.com/ocrkit/ocrkit/hub"
-	"github.com/ocrkit/ocrkit/ocr"
+	onnx "github.com/CathalByrneGit/goonnx"
+	"github.com/CathalByrneGit/ocrkit/hub"
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 // Ref points at a model file on the Hub or on disk.

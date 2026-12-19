@@ -3,7 +3,7 @@ package models
 import (
 	"testing"
 
-	"github.com/ocrkit/ocrkit/hub"
+	"github.com/CathalByrneGit/ocrkit/hub"
 )
 
 func TestInstalledSets(t *testing.T) {

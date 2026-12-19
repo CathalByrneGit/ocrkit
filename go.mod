@@ -1,4 +1,4 @@
-module github.com/ocrkit/ocrkit
+module github.com/CathalByrneGit/ocrkit
 
 go 1.27.5
 
@@ -6,7 +6,7 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/ocrkit/goonnx v0.1.0
+	github.com/CathalByrneGit/goonnx v0.0.0-20261219150708-1ee87fa85c01
 	go.kenn.io/kit v0.71.0
 	golang.org/x/image v0.33.0
 )
@@ -33,6 +33,3 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-// Local development: both repos side by side. Remove once goonnx is published.
-replace github.com/ocrkit/goonnx => ../goonnx
