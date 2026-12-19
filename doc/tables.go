@@ -46,8 +46,17 @@ func FoldRows(cells []Cell, headerRows int) [][]string {
 // MergeTables puts tables found by a structure model into a page laid out
 // by Analyze. Each table takes the place of the first block holding any
 // of its lines; blocks left with only some of their lines keep the rest
-// as a paragraph, and blocks left with none go.
+// as a paragraph, and blocks left with none go. A table holding exactly
+// the lines of a built-in table replaces it only if its grid has no more
+// empty slots.
 func MergeTables(p *Page, tables []Block) {
+	var keep []Block
+	for _, tb := range tables {
+		if !worseThanBuiltin(p, tb) {
+			keep = append(keep, tb)
+		}
+	}
+	tables = keep
 	if len(tables) == 0 {
 		return
 	}
@@ -96,4 +105,34 @@ func leftover(lines []ocr.Line, idx []int) Block {
 	}
 	b.Text = strings.Join(parts, " ")
 	return b
+}
+
+func worseThanBuiltin(p *Page, tb Block) bool {
+	for _, b := range p.Blocks {
+		if b.Type != Table || !sameLines(b.Lines, tb.Lines) {
+			continue
+		}
+		rows := tb.Rows
+		if rows == nil {
+			rows = FoldRows(tb.Cells, tb.HeaderRows)
+		}
+		return emptySlots(rows) > emptySlots(b.Rows)
+	}
+	return false
+}
+
+func sameLines(a, b []int) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+func emptySlots(rows [][]string) int {
+	n := 0
+	for _, r := range rows {
+		for _, c := range r {
+			if strings.TrimSpace(c) == "" {
+				n++
+			}
+		}
+	}
+	return n
 }

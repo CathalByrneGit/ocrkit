@@ -111,3 +111,28 @@ func TestMergeTablesEveryLineOnce(t *testing.T) {
 		t.Fatalf("block 3: %+v", b)
 	}
 }
+
+func TestMergeTablesKeepsBetterBuiltinTable(t *testing.T) {
+	p := mergePage()
+	// same lines as the built-in table (1-4), but a sparser grid
+	sparse := Block{Type: Table, Lines: []int{1, 2, 3, 4}, Cells: []Cell{
+		{Row: 0, Col: 1, RowSpan: 1, ColSpan: 1, Text: "b", Lines: []int{1}},
+		{Row: 0, Col: 0, RowSpan: 1, ColSpan: 1}, {Row: 0, Col: 2, RowSpan: 1, ColSpan: 1},
+		{Row: 1, Col: 0, RowSpan: 1, ColSpan: 1, Text: "d", Lines: []int{3}},
+		{Row: 1, Col: 1, RowSpan: 1, ColSpan: 1, Text: "c e", Lines: []int{2, 4}}, {Row: 1, Col: 2, RowSpan: 1, ColSpan: 1},
+	}}
+	before := mergePage()
+	MergeTables(&p, []Block{sparse})
+	if !reflect.DeepEqual(p, before) {
+		t.Fatalf("built-in table replaced: %+v", p.Blocks[1])
+	}
+	// a grid as full as the built-in one replaces it
+	full := Block{Type: Table, Lines: []int{1, 2, 3, 4}, Cells: []Cell{
+		{Row: 0, Col: 0, RowSpan: 1, ColSpan: 1, Text: "b", Lines: []int{1}}, {Row: 0, Col: 1, RowSpan: 1, ColSpan: 1, Text: "c", Lines: []int{2}},
+		{Row: 1, Col: 0, RowSpan: 1, ColSpan: 1, Text: "d", Lines: []int{3}}, {Row: 1, Col: 1, RowSpan: 1, ColSpan: 1, Text: "e", Lines: []int{4}},
+	}}
+	MergeTables(&p, []Block{full})
+	if len(p.Blocks[1].Cells) != 4 {
+		t.Fatalf("full table not merged: %+v", p.Blocks[1])
+	}
+}
