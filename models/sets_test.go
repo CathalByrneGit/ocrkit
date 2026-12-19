@@ -1,0 +1,56 @@
+package models
+
+import (
+	"testing"
+
+	"github.com/ocrkit/ocrkit/hub"
+)
+
+func TestInstalledSets(t *testing.T) {
+	in := &Installed{Repo: "someone/crnn", Files: []hub.File{
+		{Path: "README.md"}, {Path: "config.json"}, {Path: "model.onnx", Size: 8e6},
+		{Path: "other/rec_v2.onnx"}, {Path: "other/keys_v2.txt"}, {Path: "requirements.txt"},
+		{Path: "det/db.onnx"},
+	}, Models: []ModelCheck{
+		{Path: "model.onnx", Compatible: false, Unsupported: []string{"LSTM"}, Outputs: []string{"logits[N,T,127]"}},
+		{Path: "other/rec_v2.onnx", Compatible: true, Outputs: []string{"out[N,T,96]"}},
+		{Path: "det/db.onnx", Compatible: true, Outputs: []string{"maps[N,1,H,W]"}},
+	}}
+	sets := installedSets(in)
+	if len(sets) != 2 {
+		t.Fatalf("sets: %+v", sets)
+	}
+	by := map[string]Set{}
+	for _, s := range sets {
+		by[s.Rec] = s
+	}
+	m := by["hf:someone/crnn/model.onnx"]
+	// LSTM is supported now, so the recorded check is overridden
+	if !m.Compatible || m.Config != "hf:someone/crnn/config.json" || m.Det != "hf:someone/crnn/det/db.onnx" {
+		t.Errorf("model.onnx: %+v", m)
+	}
+	o := by["hf:someone/crnn/other/rec_v2.onnx"]
+	if o.Dict != "hf:someone/crnn/other/keys_v2.txt" {
+		t.Errorf("rec_v2 dict: %+v", o)
+	}
+}
+
+func TestResolveOverrides(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Offline: true}
+	r, err := s.Resolve(Spec{Model: "latin"})
+	if err != nil || r.Rec.Path != "languages/latin/rec.onnx" || r.Dict == nil {
+		t.Fatalf("pack: %+v %v", r, err)
+	}
+	r, err = s.Resolve(Spec{Model: "latin", Det: "/tmp/det.onnx"})
+	if err != nil || r.Det.Local != "/tmp/det.onnx" || r.Rec.Path != "languages/latin/rec.onnx" {
+		t.Errorf("det override: %+v %v", r, err)
+	}
+	// a different recogniser does not inherit the pack's characters
+	r, _ = s.Resolve(Spec{Model: "latin", Rec: "/tmp/rec.onnx"})
+	if r.Dict != nil {
+		t.Errorf("rec override kept dict: %+v", r.Dict)
+	}
+	if _, err := s.Resolve(Spec{Model: "nope"}); err == nil {
+		t.Error("unknown model: want error")
+	}
+}

@@ -1,5 +1,7 @@
-// Package ocr implements a PaddleOCR-compatible text detection and
-// recognition pipeline on top of the pure-Go ONNX runtime.
+// Package ocr implements a two-stage text detection and recognition
+// pipeline on top of the pure-Go ONNX runtime. It runs PaddleOCR models and
+// other segmentation detectors and CTC recognisers (CRNN, SVTR), adapting
+// to each model's input and output layout.
 package ocr
 
 import (
@@ -48,6 +50,9 @@ type Options struct {
 	Det       DetOptions
 	Rec       RecOptions
 	DropScore float32 // discard lines whose recognition confidence is below this (default 0.5)
+	// Adapters override how images are fed to each model; zero = auto.
+	DetAdapter Adapter
+	RecAdapter Adapter
 }
 
 // Engine bundles detector and recognizer. Safe for concurrent use.
@@ -55,11 +60,18 @@ type Engine struct {
 	det  *Detector
 	rec  *Recognizer
 	opts Options
+	src  RecSource
 }
 
 // ModelSet holds the raw bytes needed to build an Engine.
 type ModelSet struct {
-	Det, Rec, Dict []byte
+	Det, Rec []byte
+	// Dict is the recognizer's character list (optional when Config or the
+	// model's metadata holds one).
+	Dict []byte
+	// Config is a companion config file (config.json, a YAML model card)
+	// with vocab, mean/std or input shape. Optional.
+	Config []byte
 }
 
 // New builds an engine from model bytes.
@@ -75,22 +87,50 @@ func New(ms ModelSet, opts Options) (*Engine, error) {
 	if opts.DropScore == 0 {
 		opts.DropScore = 0.5
 	}
-	return &Engine{
-		det:  NewDetector(dm, opts.Det),
-		rec:  NewRecognizer(rm, LoadDict(ms.Dict), opts.Rec),
-		opts: opts,
-	}, nil
+	src := RecSource{}
+	if len(ms.Dict) > 0 {
+		src.Vocab = LoadDictLines(ms.Dict)
+	}
+	if len(ms.Config) > 0 {
+		src.Config = ParseConfig(ms.Config)
+	}
+	det, err := NewDetector(dm, opts.Det, opts.DetAdapter)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := NewRecognizer(rm, src, opts.RecAdapter, opts.Rec)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{det: det, rec: rec, opts: opts, src: src}, nil
 }
 
 // WithOptions returns an engine that shares e's loaded models but uses
-// different detection settings and drop score. It is cheap: no model is
-// reloaded, so settings can change per request.
-func (e *Engine) WithOptions(o Options) *Engine {
+// different detection settings, drop score and adapters. It is cheap: no
+// model is reloaded, so settings can change per request.
+func (e *Engine) WithOptions(o Options) (*Engine, error) {
 	if o.DropScore == 0 {
 		o.DropScore = e.opts.DropScore
 	}
 	o.Rec = e.opts.Rec
-	return &Engine{det: NewDetector(e.det.model, o.Det), rec: e.rec, opts: o}
+	n := &Engine{det: e.det.withOptions(o.Det), rec: e.rec, opts: o, src: e.src}
+	var err error
+	if !sameAdapter(o.DetAdapter, e.opts.DetAdapter) {
+		if n.det, err = NewDetector(e.det.model, o.Det, o.DetAdapter); err != nil {
+			return nil, err
+		}
+	}
+	if !sameAdapter(o.RecAdapter, e.opts.RecAdapter) {
+		if n.rec, err = NewRecognizer(e.rec.model, e.src, o.RecAdapter, o.Rec); err != nil {
+			return nil, err
+		}
+	}
+	return n, nil
+}
+
+func sameAdapter(a, b Adapter) bool {
+	return a.Norm == b.Norm && a.Color == b.Color && a.Blank == b.Blank && a.Resize == b.Resize && a.Words == b.Words &&
+		fmt.Sprint(a.Mean, a.Std) == fmt.Sprint(b.Mean, b.Std)
 }
 
 // Options returns the engine's effective options.
@@ -99,6 +139,15 @@ func (e *Engine) Options() Options {
 	o.Det = e.det.opts
 	return o
 }
+
+// ModelInfo is what the engine detected about its models.
+type ModelInfo struct {
+	Det DetInfo `json:"det"`
+	Rec RecInfo `json:"rec"`
+}
+
+// Info reports how each model is being fed and read.
+func (e *Engine) Info() ModelInfo { return ModelInfo{Det: e.det.Info(), Rec: e.rec.Info()} }
 
 // Process runs detection + recognition on an image.
 func (e *Engine) Process(img image.Image) (*Result, error) {

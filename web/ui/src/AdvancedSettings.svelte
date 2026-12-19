@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, Disclosure, NumberInput, SegmentedControl } from "@kenn-io/kit-ui";
+  import { Button, Checkbox, Disclosure, NumberInput, SegmentedControl, SelectDropdown } from "@kenn-io/kit-ui";
   import type { Settings } from "./api";
 
   interface Props {
@@ -8,13 +8,32 @@
     presets: Record<string, Partial<Settings>>;
     mdy: boolean;
     open?: boolean;
+    choices?: Record<string, string[]>;
   }
-  let { settings = $bindable(), defaults, presets, mdy = $bindable(), open = $bindable(false) }: Props = $props();
+  let { settings = $bindable(), defaults, presets, mdy = $bindable(), open = $bindable(false), choices = {} }: Props = $props();
 
   const presetOf = (name: string): Settings => ({ ...defaults, ...(presets[name] ?? {}) });
-  const same = (a: Settings, b: Settings) => (Object.keys(a) as (keyof Settings)[]).every((k) => a[k] === b[k]);
+  const same = (a: Settings, b: Settings) =>
+    [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => (a[k as keyof Settings] || undefined) === (b[k as keyof Settings] || undefined));
   const preset = $derived(["fast", "balanced", "accurate"].find((p) => same(settings, presetOf(p))) ?? "custom");
-  const changed = $derived((Object.keys(defaults) as (keyof Settings)[]).filter((k) => settings[k] !== defaults[k]).length);
+  type Pick = { key: keyof Settings; label: string; help: string };
+  const modelInput: Pick[] = [
+    { key: "rec_norm", label: "Normalisation", help: "Pixel scaling the recogniser was trained with. Auto: the model's config, the PaddleOCR convention, or a calibration read." },
+    { key: "rec_color", label: "Colour", help: "Channel order the recogniser expects (grayscale models are detected)." },
+    { key: "rec_resize", label: "Resize", help: "Fixed-width models: keep the aspect ratio and pad, or stretch to fill." },
+    { key: "words", label: "Word by word", help: "Split lines into words before reading. Auto: when the model has no space character." },
+    { key: "blank", label: "CTC blank", help: "Which output class means \"no character\". Auto: probed on a blank image." },
+    { key: "det_norm", label: "Detector normalisation", help: "Pixel scaling for the text detector." },
+    { key: "det_color", label: "Detector colour", help: "Channel order for the text detector." },
+  ];
+  const changedInput = $derived(modelInput.filter((p) => settings[p.key]).length);
+  const changed = $derived((Object.keys(defaults) as (keyof Settings)[]).filter((k) => settings[k] !== defaults[k]).length + changedInput);
+  function pick(key: keyof Settings, v: string) {
+    const next = { ...settings } as Record<string, unknown>;
+    if (v === "auto") delete next[key];
+    else next[key] = v;
+    settings = next as unknown as Settings;
+  }
 
   type Knob = { key: keyof Settings; label: string; help: string; min: number; max: number; step: number };
   const detection: Knob[] = [
@@ -60,12 +79,27 @@
         {#each knobs as Knob[] as k}
           <label class="knob" title={k.help}>
             <span class="name">{k.label}{#if settings[k.key] !== defaults[k.key]}<span class="dot" aria-label="changed"></span>{/if}</span>
-            <NumberInput size="sm" block value={settings[k.key]} min={k.min} max={k.max} step={k.step} ariaLabel={k.label} onchange={(v) => set(k.key, v)} />
+            <NumberInput size="sm" block value={settings[k.key] as number} min={k.min} max={k.max} step={k.step} ariaLabel={k.label} onchange={(v) => set(k.key, v)} />
             <span class="help">{k.help}</span>
           </label>
         {/each}
       </div>
     {/each}
+
+    <Disclosure title="Model input" open={changedInput > 0}>
+      {#snippet meta()}<span class="muted meta">{changedInput ? `${changedInput} overridden` : "auto"}</span>{/snippet}
+      <p class="help">How images are fed to the models. Auto reads the model's shapes, config and metadata; override when a model reads poorly.</p>
+      <div class="grid">
+        {#each modelInput as p}
+          <label class="knob" title={p.help}>
+            <span class="name">{p.label}{#if settings[p.key]}<span class="dot" aria-label="changed"></span>{/if}</span>
+            <SelectDropdown value={(settings[p.key] as string) || "auto"} options={(choices[p.key] ?? ["auto"]).map((c) => ({ value: c, label: c }))}
+              onchange={(v) => pick(p.key, v)} title={p.help} />
+            <span class="help">{p.help}</span>
+          </label>
+        {/each}
+      </div>
+    </Disclosure>
 
     <div class="row">
       <Checkbox bind:checked={mdy} label="US dates (month/day)" />

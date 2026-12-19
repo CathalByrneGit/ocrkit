@@ -68,12 +68,48 @@ How nested fields are filled:
 Citations are keyed by dotted path (`bill_to.email`, `lines`). CSV output flattens the
 values the same way: `lines[0].product.sku`.
 
+![Nested schema in the web UI](docs/screenshots/web-schema.png)
+
 ## Models and settings
 
-Models come from a language pack by default. To use models installed from
-Hugging Face, choose **Pick models** in the web UI, or select them on the TUI's
-Models screen (`enter`). Each slot (detection, recognition, dictionary) is set
-separately. On the CLI, use `-det/-rec/-dict hf:owner/repo/path`.
+You choose one model. It can be a language pack (PaddleOCR, downloaded on
+first use) or any OCR recogniser installed from Hugging Face. The web UI has a
+single **Model** dropdown, the TUI's Models screen uses `enter`, and the CLI
+takes `-model`:
+
+```sh
+ocrkit models list                      # packs and installed models, with their IDs
+ocrkit models info Felix92/onnxtr-crnn-mobilenet-v3-small
+ocrkit md -model Felix92/onnxtr-crnn-mobilenet-v3-small scan.png
+```
+
+The models don't have to follow Paddle's conventions. OCR here runs in two
+stages: a detector finds the text lines, then a CTC recogniser reads each one.
+An installed recogniser is paired with its repo's character list (a `dict.txt`,
+a `vocab` in `config.json` or `<model>.yaml`, or the model's ONNX metadata) and
+with its repo's detector, if it ships one. Otherwise the default DBNet detector
+is used. When a model loads, ocrkit finds out:
+
+- the input layout (NCHW or NHWC, channels, fixed height or width)
+- the output layout (`[N,T,C]`, `[T,N,C]` or `[N,C,T]`), and whether it gives logits or probabilities
+- where the CTC blank is (first or last), and whether there is a space class
+- the pixel scaling, colour order and resize mode. It tries each option on
+  rendered test words and keeps the one that reads them back correctly.
+
+`models info` and the web result chips show what was found. If a model still
+reads poorly, override any of these under Advanced settings → model input, or
+with `-norm`, `-color`, `-resize`, `-words`, `-blank`. A model whose repo has no
+character list needs `-dict`. To swap a single stage, use the **Override parts**
+panel or `-det/-rec/-dict hf:owner/repo/path`.
+
+What doesn't work yet:
+
+- encoder-decoder recognisers such as TrOCR or Donut
+- models that need ONNX Runtime contrib ops (many quantized exports)
+
+Recognisers trained on single words have no space class, so ocrkit splits each
+line at its gaps and reads it word by word. Monospaced text can split
+mid-word.
 
 **Advanced settings** apply per run, from the web UI's panel, the TUI's `A`
 overlay or CLI flags:
@@ -87,6 +123,7 @@ overlay or CLI flags:
 | min line confidence `-min-conf` | 0.5 | drop uncertain lines |
 | PDF DPI `-dpi` | 200 | PDF render resolution |
 | review below `-review-below` | 0.8 | flag low-confidence fields |
+| model input `-norm -color -resize -words -blank` | auto | recogniser scaling (`paddle`, `imagenet`, `unit`, `raw`), `rgb`/`bgr`, `pad`/`stretch`, word-by-word, blank `first`/`last` |
 
 ## Terminal UI
 

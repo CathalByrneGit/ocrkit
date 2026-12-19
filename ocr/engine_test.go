@@ -38,3 +38,40 @@ func TestEngineSample(t *testing.T) {
 	}
 	t.Logf("timing det=%v rec=%v total=%v", res.Timing.Detect, res.Timing.Recognize, res.Timing.Total)
 }
+
+// TestEngineOtherRec runs a non-Paddle recogniser (OCRKIT_REC, with an
+// optional OCRKIT_REC_CONFIG / OCRKIT_REC_DICT) behind the Paddle detector.
+func TestEngineOtherRec(t *testing.T) {
+	dir, img, rec := os.Getenv("OCRKIT_MODELS"), os.Getenv("OCRKIT_SAMPLE"), os.Getenv("OCRKIT_REC")
+	if dir == "" || img == "" || rec == "" {
+		t.Skip("OCRKIT_MODELS / OCRKIT_SAMPLE / OCRKIT_REC not set")
+	}
+	rd := func(p string) []byte {
+		if p == "" {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	e, err := New(ModelSet{Det: rd(filepath.Join(dir, "detection/v3/det.onnx")), Rec: rd(rec), Dict: rd(os.Getenv("OCRKIT_REC_DICT")), Config: rd(os.Getenv("OCRKIT_REC_CONFIG"))}, Options{RecAdapter: Adapter{Resize: os.Getenv("OCRKIT_REC_RESIZE"), Norm: os.Getenv("OCRKIT_REC_NORM")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%+v", e.Info().Rec)
+	f, _ := os.Open(img)
+	im, _, err := image.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.Process(im)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range res.Lines {
+		t.Logf("%.3f %-45q words=%d", l.Confidence, l.Text, len(l.Words))
+	}
+	t.Logf("timing rec=%v", res.Timing.Recognize)
+}

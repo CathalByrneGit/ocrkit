@@ -52,7 +52,7 @@
   {#each list as n, i}
     <div class="name" style="padding-left: {depth * 1.25}rem">
       {#if depth > 0}<CornerDownRight size={12} class="nest" />{/if}
-      <TextInput size="sm" value={n.name} placeholder={depth ? "name" : "total"} ariaLabel={parent ? `Field name in ${parent}` : "Field name"}
+      <TextInput size="sm" block value={n.name} placeholder={depth ? "name" : "total"} ariaLabel={parent ? `Field name in ${parent}` : "Field name"}
         oninput={(v) => { n.name = v; update(); }} />
     </div>
     <SelectDropdown value={n.type} options={typeOptions} onchange={(v) => setType(n, v)} title="Value type" />
@@ -60,7 +60,7 @@
       {#if n.type === "list"}
         <SelectDropdown value={n.elem} options={elemOptions} onchange={(v) => { n.elem = v; update(); }} title="Item type" />
       {/if}
-      <TextInput size="sm" value={n.labels} placeholder={isContainer(n.type) ? (n.type === "table" ? "items, line items" : "bill to, customer") : "amount due, balance"}
+      <TextInput size="sm" block value={n.labels} placeholder={isContainer(n.type) ? (n.type === "table" ? "items, line items" : "bill to, customer") : "amount due, balance"}
         ariaLabel="Labels" oninput={(v) => { n.labels = v; update(); }} />
     </div>
     <IconButton size="sm" ariaLabel="Remove {n.name || 'field'}" onclick={() => { list.splice(i, 1); update(); }}><Trash2 size={14} /></IconButton>
@@ -112,7 +112,9 @@
 
 <style>
   .meta { font-size: var(--font-size-xs); }
-  .rows { display: grid; grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.6fr) auto; gap: var(--space-2); align-items: center; }
+  .rows { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 8rem) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
+  .rows :global(.kit-select-dropdown) { min-width: 0; }
+  .name > :global(.kit-text-input) { flex: 1; min-width: 0; }
   .name { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .name :global(.nest) { color: var(--text-muted); flex: none; }
   .labels { display: flex; gap: var(--space-1); min-width: 0; }

@@ -320,60 +320,59 @@ func (s *Store) Remove(repo string) error {
 
 // ---- engines ----
 
-// Spec selects OCR models: a built-in language pack and/or explicit refs.
+// Spec selects OCR models: one model (a language pack or an installed set,
+// see Sets), optionally with per-slot overrides.
 type Spec struct {
-	Lang           string // built-in pack name (default "english")
+	Model          string // a pack name or a set ID (default: Lang, else "english")
+	Lang           string // built-in pack name, kept for older callers
 	Det, Rec, Dict string // optional overrides (refs)
 }
 
-func (sp Spec) key() string { return sp.Lang + "|" + sp.Det + "|" + sp.Rec + "|" + sp.Dict }
+func (sp Spec) key() string {
+	return sp.Model + "|" + sp.Lang + "|" + sp.Det + "|" + sp.Rec + "|" + sp.Dict
+}
 
-// Resolve fills defaults from the language pack.
-func (sp Spec) Resolve() (det, rec, dict Ref, err error) {
-	if sp.Lang == "" {
-		sp.Lang = "english"
+// Describe names the models a spec resolves to, for display.
+func (s *Store) Describe(sp Spec) (det, rec, dict string) {
+	r, err := s.Resolve(sp)
+	if err != nil {
+		return "", "", ""
 	}
-	p, ok := packs[sp.Lang]
-	if !ok && (sp.Rec == "" || sp.Dict == "") {
-		return det, rec, dict, fmt.Errorf("unknown language %q (see `ocrkit models list`)", sp.Lang)
+	if r.Dict != nil {
+		dict = r.Dict.String()
+	} else if r.Conf != nil {
+		dict = r.Conf.String()
 	}
-	det, rec, dict = p.det(), p.rec(), p.dict()
-	if !ok {
-		det = packs["english"].det()
-	}
-	for _, o := range []struct {
-		s string
-		r *Ref
-	}{{sp.Det, &det}, {sp.Rec, &rec}, {sp.Dict, &dict}} {
-		if o.s != "" {
-			if *o.r, err = ParseRef(o.s); err != nil {
-				return
-			}
-		}
-	}
-	return
+	return r.Det.String(), r.Rec.String(), dict
 }
 
 // Engine returns a cached engine for the spec, fetching models as needed.
 func (s *Store) Engine(sp Spec) (*ocr.Engine, error) {
+	r, err := s.Resolve(sp)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.engines[sp.key()]; ok {
 		return e, nil
 	}
-	det, rec, dict, err := sp.Resolve()
-	if err != nil {
-		return nil, err
-	}
 	var ms ocr.ModelSet
-	if ms.Det, err = s.Fetch(det); err != nil {
+	if ms.Det, err = s.Fetch(r.Det); err != nil {
 		return nil, err
 	}
-	if ms.Rec, err = s.Fetch(rec); err != nil {
+	if ms.Rec, err = s.Fetch(r.Rec); err != nil {
 		return nil, err
 	}
-	if ms.Dict, err = s.Fetch(dict); err != nil {
-		return nil, err
+	if r.Dict != nil {
+		if ms.Dict, err = s.Fetch(*r.Dict); err != nil {
+			return nil, err
+		}
+	}
+	if r.Conf != nil {
+		if ms.Config, err = s.Fetch(*r.Conf); err != nil {
+			return nil, err
+		}
 	}
 	e, err := ocr.New(ms, s.Options)
 	if err != nil {

@@ -9,6 +9,7 @@ export interface Info {
   hub_url: string;
   settings: Settings;
   presets: Record<string, Partial<Settings>>;
+  adapter_choices: Record<string, string[]>;
 }
 
 export interface Settings {
@@ -19,6 +20,14 @@ export interface Settings {
   min_confidence: number;
   dpi: number;
   review_below: number;
+  // model input overrides; absent = auto
+  rec_norm?: string;
+  rec_color?: string;
+  rec_resize?: string;
+  words?: string;
+  blank?: string;
+  det_norm?: string;
+  det_color?: string;
 }
 
 export interface FieldSource {
@@ -53,6 +62,7 @@ export interface ProcessResult {
   csv: Record<string, string>;
   pages: Page[];
   models: { det: string; rec: string; dict: string };
+  model_info: ModelInfo;
   settings: Settings;
   suggested_schema: string;
 }
@@ -70,7 +80,31 @@ export interface Choice {
   compatible: boolean;
   unsupported?: string[];
 }
-export interface ModelsResponse { packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; dir: string }
+export interface ModelSet {
+  id: string;
+  name: string;
+  kind: "pack" | "installed";
+  repo?: string;
+  url?: string;
+  covers?: string;
+  det: string;
+  rec: string;
+  dict?: string;
+  config?: string;
+  det_note?: string;
+  size: number;
+  ready: boolean;
+  compatible: boolean;
+  problems?: string[];
+}
+export interface ModelInfo {
+  det: { input: string; norm: string; color: string };
+  rec: {
+    input: string; output: string; vocab: string; chars: number; blank: string; norm: string; color: string;
+    words: boolean; softmax: boolean; resize: string; calibrated?: string;
+  };
+}
+export interface ModelsResponse { packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; sets: ModelSet[] | null; dir: string }
 
 export interface HubModel {
   id: string;

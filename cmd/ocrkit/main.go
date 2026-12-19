@@ -36,11 +36,12 @@ Documents:
   ocrkit schema  <sample>      suggest an extraction schema from a sample document
       batch: ocrkit extract -schema s.json -jsonl -o out.jsonl docs/*.pdf
              ocrkit csv -what records -schema s.json -o out.csv docs/*.pdf  (one row per document)
-      -lang english            language pack (see: ocrkit models list)
+      -model english           a language pack or an installed model (see: ocrkit models list)
       -o path                  output file, or directory when several inputs
       -schema file.json        fields to extract (extract command)
       -mdy                     parse ambiguous dates as month/day (default day/month)
-      -det/-rec/-dict ref      custom models: local path or hf:owner/repo/path
+      -det/-rec/-dict ref      override one part of the model: local path or hf:owner/repo/path
+      -norm -color -resize -words -blank   override how the recogniser is fed (default auto)
       -dpi 200                 PDF rasterisation resolution (needs pdftoppm or mutool)
       -preset fast|balanced|accurate   speed/accuracy trade-off
       -max-side 960 -box-thresh 0.6 -unclip 1.8 -min-conf 0.5   detector/recogniser tuning
@@ -53,7 +54,8 @@ Apps:
                                suggest_schema, list_models) for agents and assistants
 
 Models:
-  ocrkit models list                       language packs + installed Hub repos
+  ocrkit models list                       models to use with -model: packs + installed
+  ocrkit models info <model>               load a model and show how it is fed and read
   ocrkit models pull <lang>...             download language packs
   ocrkit models search <query> [-all]      search Hugging Face for ONNX models
   ocrkit models files <owner/repo>         list a repo's files
@@ -66,9 +68,9 @@ Global flags (before the command): -offline  -models DIR  -threads N
 `
 
 type common struct {
-	lang, out, schema, det, rec, dict string
-	mdy                               bool
-	dpi                               int
+	model, lang, out, schema, det, rec, dict string
+	mdy                                      bool
+	dpi                                      int
 }
 
 func main() {
@@ -141,7 +143,8 @@ func parseInterleaved(fs *flag.FlagSet, args []string) []string {
 func runDocs(store *models.Store, cmd string, args []string) error {
 	var c common
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	fs.StringVar(&c.lang, "lang", "english", "language pack")
+	fs.StringVar(&c.model, "model", "", "model: a language pack or an installed model (see: ocrkit models list)")
+	fs.StringVar(&c.lang, "lang", "", "language pack (same as -model)")
 	fs.StringVar(&c.out, "o", "", "output file or directory")
 	fs.StringVar(&c.schema, "schema", "", "extraction schema (JSON)")
 	fs.StringVar(&c.det, "det", "", "detection model ref")
@@ -157,6 +160,11 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 	fs.Float64Var(&st.UnclipRatio, "unclip", 0, "box expansion ratio (default 1.8)")
 	fs.Float64Var(&st.MinConfidence, "min-conf", 0, "drop lines below this recognition confidence (default 0.5)")
 	fs.Float64Var(&st.ReviewBelow, "review-below", 0, "flag extracted fields below this confidence (default 0.8)")
+	fs.StringVar(&st.RecNorm, "norm", "", "recogniser input scaling: auto|paddle|imagenet|unit|raw")
+	fs.StringVar(&st.RecColor, "color", "", "recogniser channel order: auto|rgb|bgr|gray")
+	fs.StringVar(&st.RecResize, "resize", "", "fixed-width recognisers: auto|pad|stretch")
+	fs.StringVar(&st.Words, "words", "", "read word by word: auto|on|off")
+	fs.StringVar(&st.Blank, "blank", "", "CTC blank class: auto|first|last")
 	jsonl := fs.Bool("jsonl", false, "extract: write one JSON line per document (batch)")
 	table := fs.Int("table", -1, "csv: export only table N (0-based)")
 	files := parseInterleaved(fs, args)
@@ -228,7 +236,7 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 		start := time.Now()
 		res, err := app.Process(store, app.Request{
 			Data: data, Name: filepath.Base(f), Schema: schema, DayFirst: !c.mdy,
-			Spec:     models.Spec{Lang: c.lang, Det: c.det, Rec: c.rec, Dict: c.dict},
+			Spec:     models.Spec{Model: c.model, Lang: c.lang, Det: c.det, Rec: c.rec, Dict: c.dict},
 			Settings: &st,
 			Progress: func(p, n int) {
 				if n > 1 {
@@ -318,21 +326,61 @@ func runModels(store *models.Store, args []string) error {
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\n", p.Name, st, p.SizeMB(), p.Covers)
 		}
-		if inst := store.List(); len(inst) > 0 {
-			fmt.Fprintln(tw, "\nINSTALLED REPO\tREVISION\tFILES\tONNX MODELS")
-			for _, in := range inst {
-				var ms []string
-				for _, m := range in.Models {
-					mark := "ok"
-					if !m.Compatible {
-						mark = "unsupported: " + strings.Join(m.Unsupported, ",")
-					}
-					ms = append(ms, fmt.Sprintf("%s (%s)", m.Path, mark))
+		var inst []models.Set
+		for _, st := range store.Sets() {
+			if st.Kind != "pack" {
+				inst = append(inst, st)
+			}
+		}
+		if len(inst) > 0 {
+			fmt.Fprintln(tw, "\nINSTALLED MODEL (-model)\tSTATUS\tSIZE\tDETECTOR · CHARACTERS")
+			for _, st := range inst {
+				status := "ready"
+				if !st.Compatible {
+					status = "unsupported"
 				}
-				fmt.Fprintf(tw, "%s\t%.7s\t%d\t%s\n", in.Repo, in.Revision, len(in.Files), strings.Join(ms, "; "))
+				chars := "from model metadata"
+				if st.Dict != "" {
+					chars = strings.TrimPrefix(st.Dict, "hf:"+st.Repo+"/")
+				} else if st.Config != "" {
+					chars = strings.TrimPrefix(st.Config, "hf:"+st.Repo+"/")
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s · %s\n", st.ID, status, sizeOrDash(st.Size), st.DetNote, chars)
+				for _, p := range st.Problems {
+					fmt.Fprintf(tw, "  └ %s\n", p)
+				}
 			}
 		}
 		fmt.Fprintf(tw, "\ncache: %s\n", models.DefaultDir())
+	case "info":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: ocrkit models info <model>")
+		}
+		sp := models.Spec{Model: args[1]}
+		det, rec, dict := store.Describe(sp)
+		if rec == "" {
+			_, err := store.Resolve(sp)
+			return err
+		}
+		eng, err := store.Engine(sp)
+		if err != nil {
+			return err
+		}
+		info := eng.Info()
+		fmt.Fprintf(tw, "detector\t%s\n\t%s, %s, %s\n", det, info.Det.Input, info.Det.Norm, info.Det.Color)
+		fmt.Fprintf(tw, "recogniser\t%s\n\tinput %s · output %s\n", rec, info.Rec.Input, info.Rec.Output)
+		fmt.Fprintf(tw, "characters\t%d from %s %s\n", info.Rec.Chars, info.Rec.Vocab, dict)
+		fmt.Fprintf(tw, "feeding\t%s · %s · resize %s · CTC blank %s", info.Rec.Norm, info.Rec.Color, info.Rec.Resize, info.Rec.Blank)
+		if info.Rec.Softmax {
+			fmt.Fprint(tw, " · logits")
+		}
+		if info.Rec.Words {
+			fmt.Fprint(tw, " · word by word")
+		}
+		fmt.Fprintln(tw)
+		if info.Rec.Calibrated != "" {
+			fmt.Fprintf(tw, "calibrated\t%s\n", info.Rec.Calibrated)
+		}
 	case "pull":
 		langs := args[1:]
 		if len(langs) == 0 {

@@ -66,14 +66,16 @@
     {/snippet}
   </Card>
 
-  <Card level="raised" title="Installed from Hugging Face" meta="choose them under Process › Models › Pick models">
+  <Card level="raised" title="Installed from Hugging Face" meta="choose them under Process › Model">
     {#if !models?.installed?.length}
       <EmptyState title="Nothing installed yet" description="Search the Hugging Face tab for ONNX models and install them here." />
     {:else}
       <div class="stack">
         {#each models.installed as inst}
-          {@const ok = (inst.models ?? []).filter((m) => m.compatible).length}
-          {@const total = (inst.models ?? []).length}
+          {@const live = (models?.choices ?? []).filter((c) => c.repo === inst.repo && c.path.endsWith(".onnx"))}
+          {@const ok = live.filter((c) => c.compatible).length}
+          {@const total = live.length}
+          {@const usable = (models?.sets ?? []).filter((st) => st.kind !== "pack" && st.repo === inst.repo)}
           <Card level="inset" padding="sm">
             <div class="row">
               <a class="ext repo" href="{hub}/{inst.repo}" target="_blank" rel="noopener">{inst.repo} <ExternalLink size={13} /></a>
@@ -84,13 +86,21 @@
               {/if}
               <Button size="sm" tone="danger" surface="soft" busy={removing === inst.repo} onclick={() => remove(inst.repo)} ariaLabel="Remove {inst.repo}"><Trash2 size={14} /></Button>
             </div>
+            {#each usable as st}
+              <p class="usable">
+                <Chip size="xs" tone={st.compatible ? "success" : "danger"} uppercase={false}>{st.compatible ? "OCR model" : "unsupported"}</Chip>
+                <code>{st.rec.split("/").slice(3).join("/")}</code>
+                <span class="muted">· {st.det_note}{st.dict || st.config ? ` · characters: ${(st.dict || st.config || "").split("/").pop()}` : ""}</span>
+              </p>
+              {#each st.problems ?? [] as pr}<p class="usable bad">{pr}</p>{/each}
+            {/each}
             <ul class="files">
               {#each inst.files as f}
-                {@const check = inst.models?.find((m) => m.path === f.path)}
-                {@const role = models?.choices?.find((c) => c.repo === inst.repo && c.path === f.path)?.role}
+                {@const check = models?.choices?.find((c) => c.repo === inst.repo && c.path === f.path)}
+                {@const role = check?.role}
                 <li>
                   <code>{f.path}</code> <span class="muted">{mb(f.size)}</span>
-                  {#if role}<Chip size="xs" tone="neutral" uppercase={false} title="Selectable as the {role} model under Process › Pick models">{role}</Chip>{/if}
+                  {#if role}<Chip size="xs" tone="neutral" uppercase={false} title="Can replace the {role} part under Process › Model › Override parts">{role}</Chip>{/if}
                   {#if check && !check.compatible}<span class="bad">unsupported: {check.unsupported?.join(", ")}</span>{/if}
                 </li>
               {/each}
@@ -110,5 +120,6 @@
   .small { font-size: var(--font-size-sm); }
   .files { margin: var(--space-2) 0 0; padding-left: var(--space-4); font-size: var(--font-size-sm); }
   .files li { margin: 2px 0; }
+  .usable { margin: var(--space-2) 0 0; font-size: var(--font-size-sm); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .bad { color: var(--accent-red); font-size: var(--font-size-xs); margin-left: 6px; }
 </style>

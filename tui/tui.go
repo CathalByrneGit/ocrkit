@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,7 +88,6 @@ type model struct {
 	// documents
 	docs       []*docEntry
 	docSel     int
-	langIdx    int
 	schemaPath string
 	schema     *doc.Schema
 	format     int
@@ -97,9 +97,9 @@ type model struct {
 	viewKey    string // what the viewport currently shows
 
 	// models
-	modelSel       int
-	choices        []models.Choice
-	det, rec, dict string // picked models; empty means the language pack's
+	modelSel int
+	sets     []models.Set // language packs, then installed models
+	modelID  string       // the chosen set
 
 	// advanced settings overlay
 	settings     app.Settings
@@ -124,19 +124,22 @@ func newModel(store *models.Store, files []string) *model {
 		files: map[string][]hub.File{}, filesErr: map[string]string{},
 		settings: app.DefaultSettings(),
 	}
-	m.choices = store.Choices()
-	for i, p := range models.Packs() {
-		if p.Name == "english" {
-			m.langIdx = i
-		}
-	}
+	m.sets, m.modelID = store.Sets(), "english"
 	for _, f := range files {
 		m.docs = append(m.docs, &docEntry{path: f})
 	}
 	return m
 }
 
-func (m *model) lang() string { return models.Packs()[m.langIdx].Name }
+// modelName is the chosen model, for display.
+func (m *model) modelName() string {
+	for _, st := range m.sets {
+		if st.ID == m.modelID {
+			return st.Name
+		}
+	}
+	return m.modelID
+}
 
 // ---------- messages ----------
 
@@ -183,8 +186,8 @@ func (m *model) nextJob() tea.Cmd {
 			continue
 		}
 		d.status = stRunning
-		entry, lang, schema := d, m.lang(), m.schema
-		spec := models.Spec{Lang: lang, Det: m.det, Rec: m.rec, Dict: m.dict}
+		entry, schema := d, m.schema
+		spec := models.Spec{Model: m.modelID}
 		st := m.settings
 		m.busy = "OCR " + filepath.Base(d.path)
 		return tea.Batch(m.spin.Tick, func() tea.Msg {
@@ -237,11 +240,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.nextJob()
 	case pullDoneMsg:
 		m.busy = ""
-		m.choices = m.store.Choices()
+		m.sets = m.store.Sets()
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
 		} else {
-			m.status = msg.name + " is ready"
+			m.modelID = msg.name
+			m.status = msg.name + " is ready and selected"
 		}
 		return m, nil
 	case searchDoneMsg:
@@ -263,7 +267,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case installDoneMsg:
 		m.busy = ""
-		m.choices = m.store.Choices()
+		m.sets = m.store.Sets()
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
 			return m, nil
@@ -376,7 +380,7 @@ func (m *model) updateKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen = screenID(key[0] - '1')
 		m.focusList = true
 		if m.screen == scrModels {
-			m.choices = m.store.Choices()
+			m.sets = m.store.Sets()
 		}
 		if m.screen == scrHub && len(m.hits) == 0 {
 			return m, m.openModal(modalSearch, m.query, "search ONNX models, e.g. paddleocr")
@@ -388,9 +392,21 @@ func (m *model) updateKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "A":
 		m.settingsOpen = true
 		return m, nil
-	case "L":
-		m.langIdx = (m.langIdx + 1) % len(models.Packs())
-		m.status = "language: " + m.lang() + " (applies to newly opened documents; R re-runs)"
+	case "L": // cycle through models that are ready to use
+		start := 0
+		for i, st := range m.sets {
+			if st.ID == m.modelID {
+				start = i
+			}
+		}
+		for k := 1; k <= len(m.sets); k++ {
+			st := m.sets[(start+k)%len(m.sets)]
+			if st.Ready && st.Compatible {
+				m.modelID = st.ID
+				break
+			}
+		}
+		m.status = "model: " + m.modelName() + " (applies to newly opened documents; R re-runs)"
 		return m, nil
 	}
 	m.errMsg = ""
@@ -490,47 +506,33 @@ func (m *model) keyDocs(key string, k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) keyModels(key string) (tea.Model, tea.Cmd) {
-	packs := models.Packs()
-	total := len(packs) + len(m.choices)
-	if key == "c" {
-		m.det, m.rec, m.dict = "", "", ""
-		m.status = "using the " + m.lang() + " language pack's models"
-		return m, nil
-	}
-	if m.modelSel >= len(packs) && (key == "enter" || key == "d" || key == "u") {
-		ch := m.choices[m.modelSel-len(packs)]
-		if !ch.Compatible {
-			m.errMsg = ch.Path + " uses operators goonnx does not support: " + strings.Join(ch.Unsupported, ", ")
-			return m, nil
-		}
-		role := ch.Role
-		if role == "" {
-			role = "rec"
-			if strings.HasSuffix(ch.Path, ".txt") {
-				role = "dict"
-			}
-		}
-		switch role {
-		case "det":
-			m.det = ch.Ref
-		case "rec":
-			m.rec = ch.Ref
-		default:
-			m.dict = ch.Ref
-		}
-		m.status = fmt.Sprintf("%s model: %s (R re-runs a document)", role, ch.Path)
-		return m, nil
-	}
 	switch key {
 	case "up", "k":
 		m.modelSel = max(0, m.modelSel-1)
 	case "down", "j":
-		m.modelSel = min(total-1, m.modelSel+1)
-	case "enter", "d":
+		m.modelSel = min(len(m.sets)-1, m.modelSel+1)
+	case "enter", "u", "d":
+		if m.modelSel >= len(m.sets) {
+			return m, nil
+		}
+		st := m.sets[m.modelSel]
+		if !st.Compatible {
+			m.errMsg = st.Name + ": " + strings.Join(st.Problems, "; ")
+			return m, nil
+		}
+		if st.Ready || key == "u" {
+			m.modelID = st.ID
+			m.status = "model: " + st.Name + " (applies to newly opened documents; R re-runs)"
+			return m, nil
+		}
 		if m.busy != "" {
 			return m, nil
 		}
-		p := packs[m.modelSel]
+		// a language pack that is not downloaded yet: fetch, then use it
+		p, ok := models.LookupPack(st.ID)
+		if !ok {
+			return m, nil
+		}
 		m.busy = fmt.Sprintf("downloading %s (%.0f MB)", p.Name, p.SizeMB())
 		return m, tea.Batch(m.spin.Tick, func() tea.Msg {
 			for _, r := range p.Files() {
@@ -540,9 +542,6 @@ func (m *model) keyModels(key string) (tea.Model, tea.Cmd) {
 			}
 			return pullDoneMsg{p.Name, nil}
 		})
-	case "u":
-		m.langIdx = m.modelSel
-		m.status = "OCR language set to " + packs[m.modelSel].Name
 	}
 	return m, nil
 }
@@ -650,6 +649,8 @@ type knob struct {
 	label, help string
 	get         func(*app.Settings) *float64
 	geti        func(*app.Settings) *int
+	gets        func(*app.Settings) *string // a choice among opts ("" = auto)
+	opts        []string
 	step        float64
 	min, max    float64
 }
@@ -662,6 +663,21 @@ var knobs = []knob{
 	{label: "Min line confidence", help: "drop recognised lines below this", get: func(s *app.Settings) *float64 { return &s.MinConfidence }, step: 0.05, min: 0, max: 0.99},
 	{label: "PDF resolution (DPI)", help: "resolution PDF pages are rendered at", geti: func(s *app.Settings) *int { return &s.DPI }, step: 25, min: 72, max: 600},
 	{label: "Review below", help: "flag extracted fields under this confidence", get: func(s *app.Settings) *float64 { return &s.ReviewBelow }, step: 0.05, min: 0.1, max: 0.99},
+	// model input: auto works these out; override when a model reads poorly
+	{label: "Rec normalisation", help: "model input: pixel scaling for the recogniser (auto: config, convention or calibration)", gets: func(s *app.Settings) *string { return &s.RecNorm }, opts: app.AdapterChoices["rec_norm"]},
+	{label: "Rec colour", help: "model input: channel order the recogniser expects", gets: func(s *app.Settings) *string { return &s.RecColor }, opts: app.AdapterChoices["rec_color"]},
+	{label: "Rec resize", help: "model input: fixed-width models: keep aspect and pad, or stretch", gets: func(s *app.Settings) *string { return &s.RecResize }, opts: app.AdapterChoices["rec_resize"]},
+	{label: "Word by word", help: "model input: split lines into words first (auto: when the model has no space character)", gets: func(s *app.Settings) *string { return &s.Words }, opts: app.AdapterChoices["words"]},
+	{label: "CTC blank", help: "model output: which class means \"no character\" (auto: probed)", gets: func(s *app.Settings) *string { return &s.Blank }, opts: app.AdapterChoices["blank"]},
+	{label: "Det normalisation", help: "model input: pixel scaling for the detector", gets: func(s *app.Settings) *string { return &s.DetNorm }, opts: app.AdapterChoices["det_norm"]},
+	{label: "Det colour", help: "model input: channel order the detector expects", gets: func(s *app.Settings) *string { return &s.DetColor }, opts: app.AdapterChoices["det_color"]},
+}
+
+func nz(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
 }
 
 var presetOrder = []string{"fast", "balanced", "accurate"}
@@ -678,6 +694,15 @@ func (m *model) preset() string {
 func (m *model) updateSettings(key string) (tea.Model, tea.Cmd) {
 	k := knobs[m.setSel]
 	adjust := func(dir float64) {
+		if k.gets != nil {
+			p := k.gets(&m.settings)
+			i := max(0, slices.Index(k.opts, nz(*p, "auto")))
+			*p = k.opts[(i+len(k.opts)+int(dir))%len(k.opts)]
+			if *p == "auto" {
+				*p = ""
+			}
+			return
+		}
 		if k.geti != nil {
 			p := k.geti(&m.settings)
 			*p = int(min(max(float64(*p)+dir*k.step, k.min), k.max))

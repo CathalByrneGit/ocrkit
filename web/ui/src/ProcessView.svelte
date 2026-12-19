@@ -16,7 +16,7 @@
   let { info, models, onmodels }: Props = $props();
 
   let file = $state<File | null>(null);
-  let lang = $state("english");
+  let model = $state("english");
   let det = $state("");
   let rec = $state("");
   let dict = $state("");
@@ -93,7 +93,7 @@
     error = "";
     const fd = new FormData();
     fd.append("file", file);
-    fd.append("lang", lang);
+    fd.append("model", model);
     if (det) fd.append("det", det);
     if (rec) fd.append("rec", rec);
     if (dict) fd.append("dict", dict);
@@ -156,10 +156,10 @@
         </button>
         <input bind:this={input} type="file" hidden accept="image/*,.pdf" onchange={(e) => pick(e.currentTarget.files?.[0])} />
 
-        <ModelPicker {models} bind:lang bind:det bind:rec bind:dict used={result?.models} />
+        <ModelPicker {models} bind:model bind:det bind:rec bind:dict info={result?.model_info} />
         <SchemaBuilder bind:schema suggestion={result?.suggested_schema ?? ""} />
         {#if settings && info}
-          <AdvancedSettings bind:settings bind:mdy defaults={info.settings} presets={info.presets} />
+          <AdvancedSettings bind:settings bind:mdy defaults={info.settings} presets={info.presets} choices={info.adapter_choices} />
         {/if}
 
         <Button tone="info" surface="solid" busy={busy} busyLabel="Running OCR" disabled={!file} onclick={run}>

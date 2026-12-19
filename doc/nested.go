@@ -182,7 +182,7 @@ func positional(lines []ocr.Line, f *Field, used map[string]bool, opt ExtractOpt
 		return "", false
 	}
 	plain := func(t string) bool {
-		return !emailRe.MatchString(t) && !urlRe.MatchString(t) && !phoneRe.MatchString(t)
+		return !emailRe.MatchString(t) && !urlRe.MatchString(t) && !phoneRe.MatchString(t) && !domainish.MatchString(t)
 	}
 	toks := tokens(camelToSpace(f.Name))
 	is := func(set map[string]bool) bool {
@@ -217,6 +217,10 @@ func positional(lines []ocr.Line, f *Field, used map[string]bool, opt ExtractOpt
 	}
 	return "", false
 }
+
+// domainish matches a lone host-like token such as "billingGacme.example" (an email
+// whose "@" OCR misread): it belongs to no address or name.
+var domainish = regexp.MustCompile(`(?i)^\S+\.[a-z]{2,}$`)
 
 var streetRe = regexp.MustCompile(`(?i)^\d+\s|\b(street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd|suite|floor|unit)\b`)
 

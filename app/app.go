@@ -33,6 +33,7 @@ type Result struct {
 	Extraction *doc.Extraction `json:"extraction"`
 	Elapsed    time.Duration   `json:"elapsed_ns"`
 	Settings   Settings        `json:"settings"` // effective settings
+	Model      ocr.ModelInfo   `json:"model"`    // how each model was fed and read
 	Pages      []image.Image   `json:"-"`
 }
 
@@ -44,7 +45,9 @@ func Process(store *models.Store, req Request) (*Result, error) {
 		return nil, err
 	}
 	st := req.Settings.withDefaults()
-	eng = eng.WithOptions(st.ocrOptions())
+	if eng, err = eng.WithOptions(st.ocrOptions()); err != nil {
+		return nil, err
+	}
 	pages, err := doc.DecodeDPI(req.Data, st.DPI)
 	if err != nil {
 		return nil, err
@@ -72,6 +75,7 @@ func Process(store *models.Store, req Request) (*Result, error) {
 		Extraction: doc.Extract(d, req.Schema, opt),
 		Elapsed:    time.Since(start),
 		Settings:   st,
+		Model:      eng.Info(),
 		Pages:      pages,
 	}, nil
 }

@@ -1,6 +1,7 @@
 package ocr
 
 import (
+	"fmt"
 	"math"
 	"sort"
 
@@ -34,47 +35,137 @@ func (o *DetOptions) defaults() {
 	}
 }
 
-// Detector finds text regions with a DBNet ONNX model.
+// Detector finds text regions with a segmentation-style ONNX model that
+// outputs a text probability map: DBNet (PaddleOCR, docTR) and CRAFT-like
+// models. Input layout and fixed sizes come from the model; the output map
+// is the first channel, passed through a sigmoid when it holds logits.
 type Detector struct {
 	model *onnx.Model
 	opts  DetOptions
+	feed  *feeder
+	fixH  int // fixed input size, 0 when dynamic
+	fixW  int
+	info  DetInfo
 }
 
-func NewDetector(m *onnx.Model, opts DetOptions) *Detector {
+// DetInfo describes what auto-detection decided, for display.
+type DetInfo struct {
+	Input string `json:"input"`
+	Norm  string `json:"norm"`
+	Color string `json:"color"`
+}
+
+// NewDetector prepares a detector. a overrides colour and normalisation
+// (default: ImageNet statistics on BGR, as PaddleOCR).
+func NewDetector(m *onnx.Model, opts DetOptions, a Adapter) (*Detector, error) {
 	opts.defaults()
-	return &Detector{model: m, opts: opts}
+	f, err := newFeeder(m, a, ModelConfig{}, "imagenet", true)
+	if err != nil {
+		return nil, fmt.Errorf("detection model: %w", err)
+	}
+	nhwc, _, h, w, _ := inputLayout(m)
+	d := &Detector{model: m, opts: opts, feed: f, fixH: h, fixW: w}
+	lay := "NCHW"
+	if nhwc {
+		lay = "NHWC"
+	}
+	dim := func(v int) string {
+		if v <= 0 {
+			return "?"
+		}
+		return fmt.Sprint(v)
+	}
+	d.info = DetInfo{Input: fmt.Sprintf("%s %d×%s×%s", lay, f.ch, dim(h), dim(w)), Norm: a.Norm, Color: a.Color}
+	if auto(a.Norm) {
+		d.info.Norm = "imagenet"
+	}
+	if auto(a.Color) {
+		d.info.Color = map[bool]string{true: "bgr", false: "rgb"}[f.bgr]
+	}
+	return d, nil
 }
 
-var detMean = [3]float32{0.485, 0.456, 0.406}
-var detStd = [3]float32{0.229, 0.224, 0.225}
+// Info reports what the detector detected about its model.
+func (d *Detector) Info() DetInfo { return d.info }
+
+// withOptions shares the model and input handling with new thresholds.
+func (d *Detector) withOptions(o DetOptions) *Detector {
+	o.defaults()
+	c := *d
+	c.opts = o
+	return &c
+}
 
 // Detect returns text quads in source image coordinates, in reading order.
 func (d *Detector) Detect(img *RGB) ([]Quad, []float32, error) {
-	// resize: limit longest side, round to multiples of 32
-	ratio := 1.0
-	if mx := max(img.W, img.H); mx > d.opts.MaxSide {
-		ratio = float64(d.opts.MaxSide) / float64(mx)
-	}
-	rh := max(int(math.Round(float64(img.H)*ratio/32))*32, 32)
-	rw := max(int(math.Round(float64(img.W)*ratio/32))*32, 32)
-	small := img.Resize(rw, rh)
-	x := onnx.NewFloat(1, 3, rh, rw)
-	plane := rh * rw
-	for i := 0; i < plane; i++ {
-		// BGR order, as PaddleOCR reads with OpenCV
-		for c := 0; c < 3; c++ {
-			v := float32(small.Pix[i*3+(2-c)]) / 255
-			x.F[c*plane+i] = (v - detMean[c]) / detStd[c]
+	var rh, rw int
+	if d.fixH > 0 && d.fixW > 0 {
+		rh, rw = d.fixH, d.fixW
+	} else {
+		// limit the longest side, round to multiples of 32
+		ratio := 1.0
+		if mx := max(img.W, img.H); mx > d.opts.MaxSide {
+			ratio = float64(d.opts.MaxSide) / float64(mx)
 		}
+		rh = max(int(math.Round(float64(img.H)*ratio/32))*32, 32)
+		rw = max(int(math.Round(float64(img.W)*ratio/32))*32, 32)
 	}
+	small := img.Resize(rw, rh)
+	x := d.feed.tensor(1, rh, rw)
+	d.feed.put(x, 0, small, rh, rw)
 	out, err := d.model.Run(map[string]*onnx.Tensor{d.model.Inputs[0].Name: x})
 	if err != nil {
 		return nil, nil, err
 	}
-	pred := out[d.model.Outputs[0].Name]
-	ph, pw := pred.Shape[2], pred.Shape[3]
-	quads, scores := d.boxesFromBitmap(pred.F[:ph*pw], pw, ph, img.W, img.H)
+	prob, pw, ph, err := probMap(out[d.model.Outputs[0].Name])
+	if err != nil {
+		return nil, nil, err
+	}
+	quads, scores := d.boxesFromBitmap(prob, pw, ph, img.W, img.H)
 	return sortQuads(quads, scores)
+}
+
+// probMap takes the text probability map out of a detector's output:
+// [1,C,H,W] or [1,H,W,C] (first channel) or [1,H,W], applying a sigmoid
+// when the values are logits.
+func probMap(t *onnx.Tensor) ([]float32, int, int, error) {
+	if t == nil {
+		return nil, 0, 0, fmt.Errorf("detection model: no output")
+	}
+	var h, w int
+	var at func(y, x int) float32
+	s := t.Shape
+	switch {
+	case len(s) == 4 && s[1] <= 4 && s[1] < s[2]: // NCHW
+		h, w = s[2], s[3]
+		at = func(y, x int) float32 { return t.F[y*w+x] }
+	case len(s) == 4 && s[3] <= 4: // NHWC (CRAFT: region, affinity)
+		h, w = s[1], s[2]
+		c := s[3]
+		at = func(y, x int) float32 { return t.F[(y*w+x)*c] }
+	case len(s) == 3:
+		h, w = s[1], s[2]
+		at = func(y, x int) float32 { return t.F[y*w+x] }
+	default:
+		return nil, 0, 0, fmt.Errorf("detection model: expected a probability map output like [1,1,H,W], got %v: not a text detector", s)
+	}
+	out := make([]float32, h*w)
+	logits := false
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			v := at(y, x)
+			out[y*w+x] = v
+			if v < 0 || v > 1 {
+				logits = true
+			}
+		}
+	}
+	if logits {
+		for i, v := range out {
+			out[i] = float32(1 / (1 + math.Exp(-float64(v))))
+		}
+	}
+	return out, w, h, nil
 }
 
 func (d *Detector) boxesFromBitmap(pred []float32, w, h, destW, destH int) ([]Quad, []float32) {

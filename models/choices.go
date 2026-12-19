@@ -41,8 +41,8 @@ func Role(p string) string {
 	return ""
 }
 
-// Choices lists installed ONNX models and dictionaries, for picking the
-// detection model, recognition model and dictionary separately.
+// Choices lists installed ONNX models and dictionaries, for overriding the
+// detection model, recognition model or dictionary of a set separately.
 func (s *Store) Choices() []Choice {
 	var out []Choice
 	for _, in := range s.List() {
@@ -54,21 +54,12 @@ func (s *Store) Choices() []Choice {
 			if !strings.HasSuffix(f.Path, ".onnx") && !strings.HasSuffix(f.Path, ".txt") {
 				continue
 			}
-			c := Choice{Ref: Ref{Repo: in.Repo, Path: f.Path}.String(), Repo: in.Repo, Path: f.Path, Size: f.Size, Role: Role(f.Path), Compatible: true}
+			c := Choice{Ref: Ref{Repo: in.Repo, Path: f.Path}.String(), Repo: in.Repo, Path: f.Path, Size: f.Size, Role: modelRole(f.Path, checks[f.Path]), Compatible: true}
 			if chk, ok := checks[f.Path]; ok {
-				c.Compatible, c.Unsupported = chk.Compatible, chk.Unsupported
+				c.Compatible, c.Unsupported = supportedNow(chk)
 			}
 			out = append(out, c)
 		}
 	}
 	return out
-}
-
-// Describe names the models a spec resolves to, for display.
-func (sp Spec) Describe() (det, rec, dict string) {
-	d, r, k, err := sp.Resolve()
-	if err != nil {
-		return "", "", ""
-	}
-	return d.String(), r.String(), k.String()
 }

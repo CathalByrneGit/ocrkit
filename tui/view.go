@@ -102,9 +102,9 @@ func (m *model) titleBar() string {
 		}
 	}
 	left := strings.Join(parts, " ")
-	using := "lang " + m.lang()
-	if m.det != "" || m.rec != "" || m.dict != "" {
-		using += "+picked"
+	using := m.modelName()
+	if w := screen.Width(using); w > 32 {
+		using = screen.Truncate(using, 31) + "…"
 	}
 	right := m.th.fg(m.th.muted).Render(fmt.Sprintf("%s · %s · goonnx %s · %s ", using, m.preset(), onnx.Version, onnx.SIMD()))
 	gap := m.w - screen.Width(left) - screen.Width(right)
@@ -138,17 +138,13 @@ func (m *model) progress() string {
 
 func (m *model) footer() string {
 	k := func(key, desc string) helplayout.HelpItem { return helplayout.HelpItem{Key: key, Description: desc} }
-	nav := []helplayout.HelpItem{k("1-3", "screens"), k("tab", "focus"), k("j/k", "move"), k("L", "language"), k("A", "settings"), k("q", "quit")}
+	nav := []helplayout.HelpItem{k("1-3", "screens"), k("tab", "focus"), k("j/k", "move"), k("L", "next model"), k("A", "settings"), k("q", "quit")}
 	var act []helplayout.HelpItem
 	switch m.screen {
 	case scrDocs:
 		act = []helplayout.HelpItem{k("o", "open"), k("[ ]", "format"), k("v", "csv kind"), k("r", "raw"), k("s", "save"), k("y", "copy"), k("S", "schema"), k("R", "re-run"), k("x", "remove")}
 	case scrModels:
-		if m.modelSel >= len(models.Packs()) {
-			act = []helplayout.HelpItem{k("enter", "use this model"), k("c", "back to pack models")}
-		} else {
-			act = []helplayout.HelpItem{k("enter", "download"), k("u", "use language"), k("c", "clear picked models")}
-		}
+		act = []helplayout.HelpItem{k("enter", "use (downloads a pack first)")}
 	case scrHub:
 		act = []helplayout.HelpItem{k("/", "search"), k("i", "install")}
 	}
@@ -321,39 +317,34 @@ func orDash(s string) string {
 // ---------- models ----------
 
 func (m *model) modelList(w, h int) []string {
-	packs := models.Packs()
 	var out []string
-	a, b := window(m.modelSel, len(packs)+len(m.choices), h-1)
+	a, b := window(m.modelSel, len(m.sets), h-2)
 	for i := a; i < b; i++ {
-		if i >= len(packs) {
-			if i == len(packs) {
-				out = append(out, m.th.bold(m.th.muted).Render(" installed models"))
+		st := m.sets[i]
+		if i == 0 || st.Kind != m.sets[i-1].Kind {
+			title := " language packs"
+			if st.Kind != "pack" {
+				title = " installed from Hugging Face"
 			}
-			ch := m.choices[i-len(packs)]
-			role := ch.Role
-			if role == "" {
-				role = "?"
-			}
-			name := termtext.Truncate(termtext.SanitizeLine(lastParts(ch.Path, 2)), max(4, w-14), "…")
-			if ch.Ref == m.det || ch.Ref == m.rec || ch.Ref == m.dict {
-				name += " ●"
-			}
-			meta := m.th.fg(m.th.purple).Render(fmt.Sprintf("%-4s", role)) + " " + humanSize(ch.Size)
-			if !ch.Compatible {
-				meta = m.th.fg(m.th.danger).Render("unsupported")
-			}
-			out = append(out, m.row(i == m.modelSel, name, meta, w))
-			continue
+			out = append(out, m.th.bold(m.th.muted).Render(title))
 		}
-		p := packs[i]
-		ok, _ := m.store.PackStatus(p.Name)
-		meta := fmt.Sprintf("%.0f MB", p.SizeMB())
-		if ok {
-			meta = m.th.fg(m.th.success).Render("✓ ") + meta
+		name := st.Name
+		if st.Kind != "pack" {
+			name = strings.TrimPrefix(name, st.Repo+" · ")
+			if name == st.Repo {
+				name = lastParts(st.Repo, 1)
+			}
 		}
-		name := p.Name
-		if i == m.langIdx {
+		name = termtext.Truncate(termtext.SanitizeLine(name), max(4, w-14), "…")
+		if st.ID == m.modelID {
 			name += " ●"
+		}
+		meta := humanSize(st.Size)
+		switch {
+		case !st.Compatible:
+			meta = m.th.fg(m.th.danger).Render("unsupported")
+		case st.Ready:
+			meta = m.th.fg(m.th.success).Render("✓ ") + meta
 		}
 		out = append(out, m.row(i == m.modelSel, name, meta, w))
 	}
@@ -370,72 +361,87 @@ func lastParts(p string, n int) string {
 
 // pipeline lists the models the next run will use.
 func (m *model) pipeline() []string {
-	det, rec, dict := models.Spec{Lang: m.lang(), Det: m.det, Rec: m.rec, Dict: m.dict}.Describe()
+	det, rec, dict := m.store.Describe(models.Spec{Model: m.modelID})
 	lbl := m.th.fg(m.th.muted)
-	tag := func(custom string) string {
-		if custom != "" {
-			return m.th.fg(m.th.purple).Render(" picked")
-		}
-		return lbl.Render(" pack")
-	}
 	return []string{
-		m.th.bold(m.th.text).Render(" Next run uses"),
-		lbl.Render(" detection   ") + strings.TrimPrefix(det, "hf:") + tag(m.det),
-		lbl.Render(" recognition ") + strings.TrimPrefix(rec, "hf:") + tag(m.rec),
-		lbl.Render(" dictionary  ") + strings.TrimPrefix(dict, "hf:") + tag(m.dict),
+		m.th.bold(m.th.text).Render(" Next run uses ") + m.th.fg(m.th.purple).Render(termtext.SanitizeLine(m.modelName())),
+		lbl.Render(" detection   ") + strings.TrimPrefix(det, "hf:"),
+		lbl.Render(" recognition ") + strings.TrimPrefix(rec, "hf:"),
+		lbl.Render(" characters  ") + orDash(strings.TrimPrefix(dict, "hf:")),
 		lbl.Render(" settings    ") + m.preset() + lbl.Render("  (A to change)"),
 		"",
 	}
 }
 
 func (m *model) modelDetail(w int) []string {
-	if m.modelSel >= len(models.Packs()) && m.modelSel-len(models.Packs()) < len(m.choices) {
-		ch := m.choices[m.modelSel-len(models.Packs())]
-		lbl := m.th.fg(m.th.muted)
-		out := append(m.pipeline(),
-			m.th.bold(m.th.text).Render(" "+termtext.SanitizeLine(ch.Path)),
-			" "+m.link(ch.Repo, hub.RepoURL(ch.Repo)+"/blob/main/"+ch.Path),
-			"",
-			lbl.Render(" size       ")+humanSize(ch.Size),
-			lbl.Render(" role       ")+orDash(ch.Role)+lbl.Render("  (guessed from the file name)"),
-		)
-		if ch.Compatible {
-			out = append(out, lbl.Render(" goonnx     ")+m.th.fg(m.th.success).Render("all operators supported"))
-		} else {
-			out = append(out, lbl.Render(" goonnx     ")+m.th.fg(m.th.danger).Render("unsupported: "+strings.Join(ch.Unsupported, ", ")))
-		}
-		return append(out, "", lbl.Render(" enter uses it for its role; a recognition model needs its own dictionary."))
-	}
-	p := models.Packs()[m.modelSel]
-	ok, where := m.store.PackStatus(p.Name)
-	state := m.th.fg(m.th.warning).Render("not downloaded — press enter")
-	if ok {
-		state = m.th.fg(m.th.success).Render("ready") + m.th.fg(m.th.muted).Render(" ("+where+")")
-	}
 	lbl := m.th.fg(m.th.muted)
-	out := append(m.pipeline(),
-		m.th.bold(m.th.text).Render(" "+p.Name),
-		"",
-		lbl.Render(" status    ")+state,
-		lbl.Render(" size      ")+fmt.Sprintf("%.1f MB recognizer + shared detector", p.SizeMB()))
-	for _, r := range p.Files() {
-		out = append(out, lbl.Render(" file      ")+m.link(r.String(), hub.RepoURL(r.Repo)+"/blob/"+orMain(r.Rev)+"/"+r.Path))
+	out := m.pipeline()
+	if m.modelSel >= len(m.sets) {
+		return out
 	}
-	out = append(out, "", m.th.bold(m.th.text).Render(" Installed from Hugging Face"))
-	inst := m.store.List()
-	if len(inst) == 0 {
-		out = append(out, lbl.Render(" none yet — search on screen 3 and press i"))
-	}
-	for _, in := range inst {
-		ok := 0
-		for _, c := range in.Models {
-			if c.Compatible {
-				ok++
-			}
+	st := m.sets[m.modelSel]
+	file := func(label, ref string) {
+		if ref == "" {
+			return
 		}
-		out = append(out, " "+m.link(in.Repo, hub.RepoURL(in.Repo))+lbl.Render(fmt.Sprintf("  %d files · %d/%d models run on goonnx", len(in.Files), ok, len(in.Models))))
+		r, err := models.ParseRef(ref)
+		if err != nil || r.Repo == "" {
+			out = append(out, lbl.Render(label)+termtext.SanitizeLine(ref))
+			return
+		}
+		out = append(out, lbl.Render(label)+m.link(lastParts(r.Path, 3), hub.RepoURL(r.Repo)+"/blob/"+orMain(r.Rev)+"/"+r.Path))
+	}
+	out = append(out, m.th.bold(m.th.text).Render(" "+termtext.SanitizeLine(st.Name)), " "+m.link(st.Repo, st.URL), "")
+	switch {
+	case !st.Compatible:
+		out = append(out, lbl.Render(" status     ")+m.th.fg(m.th.danger).Render(strings.Join(st.Problems, "; ")))
+	case st.Ready:
+		out = append(out, lbl.Render(" status     ")+m.th.fg(m.th.success).Render("ready")+lbl.Render(" — enter uses it"))
+	default:
+		out = append(out, lbl.Render(" status     ")+m.th.fg(m.th.warning).Render("not downloaded — enter downloads and uses it"))
+	}
+	if st.Covers != "" {
+		out = append(out, lbl.Render(" covers     ")+st.Covers)
+	}
+	out = append(out, lbl.Render(" size       ")+humanSize(st.Size))
+	file(" recogniser ", st.Rec)
+	file(" detector   ", st.Det)
+	if st.DetNote != "" {
+		out = append(out, lbl.Render("            "+st.DetNote))
+	}
+	file(" characters ", st.Dict)
+	file(" config     ", st.Config)
+	if st.Compatible {
+		for _, p := range st.Problems {
+			out = append(out, lbl.Render(" note       ")+m.th.fg(m.th.warning).Render(p))
+		}
+	}
+	if st.Kind != "pack" {
+		out = append(out, "", lbl.Render(" Input layout, normalisation and the CTC blank are detected when the model"),
+			lbl.Render(" loads; override them under A → model input if a model reads poorly."))
+	}
+	if last := m.lastInfo(); last != "" {
+		out = append(out, "", m.th.bold(m.th.text).Render(" Last run"), lbl.Render(" "+last))
 	}
 	return out
+}
+
+// lastInfo summarises how the most recent result's recogniser was fed.
+func (m *model) lastInfo() string {
+	for i := len(m.docs) - 1; i >= 0; i-- {
+		if r := m.docs[i].res; r != nil {
+			ri := r.Model.Rec
+			s := fmt.Sprintf("rec %s · %s · %s · blank %s", ri.Input, ri.Output, ri.Color, ri.Blank)
+			if ri.Words {
+				s += " · word by word"
+			}
+			if ri.Calibrated != "" {
+				s += " · calibrated: " + ri.Calibrated
+			}
+			return s
+		}
+	}
+	return ""
 }
 
 func orMain(rev string) string {
@@ -696,7 +702,9 @@ func (m *model) settingsView() string {
 	lines := []string{m.th.bold(m.th.action).Render("Advanced settings"), "", lbl.Render("preset ") + strings.Join(presets, ""), ""}
 	for i, k := range knobs {
 		var v, dv string
-		if k.geti != nil {
+		if k.gets != nil {
+			v, dv = nz(*k.gets(&m.settings), "auto"), nz(*k.gets(&def), "auto")
+		} else if k.geti != nil {
 			v, dv = fmt.Sprint(*k.geti(&m.settings)), fmt.Sprint(*k.geti(&def))
 		} else {
 			v, dv = fmt.Sprintf("%.2f", *k.get(&m.settings)), fmt.Sprintf("%.2f", *k.get(&def))
@@ -709,7 +717,10 @@ func (m *model) settingsView() string {
 		if v != dv {
 			changed = m.th.fg(m.th.action).Render(" •") + lbl.Render(" default "+dv)
 		}
-		lines = append(lines, mark+st.Render(fmt.Sprintf("%-22s", k.label))+fmt.Sprintf("◂ %6s ▸", v)+changed)
+		if i == 7 {
+			lines = append(lines, "", lbl.Render("model input — auto detects these from the model"))
+		}
+		lines = append(lines, mark+st.Render(fmt.Sprintf("%-22s", k.label))+fmt.Sprintf("◂ %8s ▸", v)+changed)
 	}
 	lines = append(lines, "", lbl.Render(knobs[m.setSel].help), "",
 		lbl.Render("j/k select · h/l adjust · p preset · r reset · esc done"),

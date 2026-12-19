@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/ocrkit/ocrkit/doc"
 	"github.com/ocrkit/ocrkit/ocr"
 )
@@ -23,6 +25,27 @@ type Settings struct {
 	DPI int `json:"dpi"`
 	// ReviewBelow flags extracted fields with a lower confidence.
 	ReviewBelow float64 `json:"review_below"`
+
+	// Model input: how pixels are fed to the recogniser. Empty or "auto"
+	// lets ocrkit work it out (model shapes, config, a calibration read).
+	RecNorm   string `json:"rec_norm,omitempty"`   // auto, paddle, imagenet, unit, raw
+	RecColor  string `json:"rec_color,omitempty"`  // auto, rgb, bgr, gray
+	RecResize string `json:"rec_resize,omitempty"` // auto, pad, stretch
+	Words     string `json:"words,omitempty"`      // auto, on, off: read word by word
+	Blank     string `json:"blank,omitempty"`      // auto, first, last: CTC blank class
+	DetNorm   string `json:"det_norm,omitempty"`   // auto, paddle, imagenet, unit, raw
+	DetColor  string `json:"det_color,omitempty"`  // auto, rgb, bgr
+}
+
+// AdapterChoices lists the allowed values of the model-input settings.
+var AdapterChoices = map[string][]string{
+	"rec_norm":   ocr.Norms,
+	"rec_color":  {"auto", "rgb", "bgr", "gray"},
+	"rec_resize": {"auto", "pad", "stretch"},
+	"words":      {"auto", "on", "off"},
+	"blank":      {"auto", "first", "last"},
+	"det_norm":   ocr.Norms,
+	"det_color":  {"auto", "rgb", "bgr"},
 }
 
 // DefaultSettings returns the values used when a field is zero.
@@ -64,6 +87,11 @@ func (s *Settings) withDefaults() Settings {
 	if out.ReviewBelow <= 0 {
 		out.ReviewBelow = d.ReviewBelow
 	}
+	for k, v := range map[string]*string{"rec_norm": &out.RecNorm, "rec_color": &out.RecColor, "rec_resize": &out.RecResize, "words": &out.Words, "blank": &out.Blank, "det_norm": &out.DetNorm, "det_color": &out.DetColor} {
+		if !slices.Contains(AdapterChoices[k], *v) || *v == "auto" {
+			*v = ""
+		}
+	}
 	out.MaxSide = min(max(out.MaxSide, 320), 4096)
 	out.DPI = min(max(out.DPI, 72), 600)
 	return out
@@ -86,6 +114,8 @@ func (s Settings) ocrOptions() ocr.Options {
 		Det: ocr.DetOptions{
 			MaxSide: s.MaxSide, Thresh: float32(s.Thresh), BoxThresh: float32(s.BoxThresh), UnclipRatio: s.UnclipRatio,
 		},
-		DropScore: float32(s.MinConfidence),
+		DropScore:  float32(s.MinConfidence),
+		RecAdapter: ocr.Adapter{Norm: s.RecNorm, Color: s.RecColor, Resize: s.RecResize, Words: s.Words, Blank: s.Blank},
+		DetAdapter: ocr.Adapter{Norm: s.DetNorm, Color: s.DetColor},
 	}
 }
