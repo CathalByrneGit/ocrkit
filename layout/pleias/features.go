@@ -49,17 +49,59 @@ type pline struct {
 	Src  int // index in the page's lines
 }
 
-// Gray converts an image to 8-bit grayscale as OpenCV's BGR2GRAY does.
+// Gray converts an image to 8-bit grayscale as OpenCV's BGR2GRAY does, on
+// each pixel's non-premultiplied 8-bit colour. Common image types are read
+// straight from their pixel buffers.
 func Gray(img image.Image) *image.Gray {
-	if g, ok := img.(*image.Gray); ok {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if g, ok := img.(*image.Gray); ok && b.Min == (image.Point{}) {
 		return g
 	}
-	b := img.Bounds()
-	g := image.NewGray(image.Rect(0, 0, b.Dx(), b.Dy()))
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			c := color.NRGBAModel.Convert(img.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
-			g.Pix[y*g.Stride+x] = uint8((int(c.R)*4899 + int(c.G)*9617 + int(c.B)*1868 + 8192) >> 14)
+	g := image.NewGray(image.Rect(0, 0, w, h))
+	lum := func(r, gr, bl uint32) uint8 { return uint8((int(r)*4899 + int(gr)*9617 + int(bl)*1868 + 8192) >> 14) }
+	switch m := img.(type) {
+	case *image.Gray:
+		for y := 0; y < h; y++ {
+			copy(g.Pix[y*g.Stride:y*g.Stride+w], m.Pix[m.PixOffset(b.Min.X, b.Min.Y+y):])
+		}
+	case *image.NRGBA:
+		for y := 0; y < h; y++ {
+			row := m.Pix[m.PixOffset(b.Min.X, b.Min.Y+y):]
+			out := g.Pix[y*g.Stride:]
+			for x := 0; x < w; x++ {
+				p := row[x*4 : x*4+3]
+				out[x] = lum(uint32(p[0]), uint32(p[1]), uint32(p[2]))
+			}
+		}
+	case *image.RGBA:
+		for y := 0; y < h; y++ {
+			row := m.Pix[m.PixOffset(b.Min.X, b.Min.Y+y):]
+			out := g.Pix[y*g.Stride:]
+			for x := 0; x < w; x++ {
+				p := row[x*4 : x*4+4]
+				if p[3] == 255 {
+					out[x] = lum(uint32(p[0]), uint32(p[1]), uint32(p[2]))
+					continue
+				}
+				c := color.NRGBAModel.Convert(color.RGBA{p[0], p[1], p[2], p[3]}).(color.NRGBA)
+				out[x] = lum(uint32(c.R), uint32(c.G), uint32(c.B))
+			}
+		}
+	case *image.YCbCr: // opaque: RGBA() is already non-premultiplied
+		for y := 0; y < h; y++ {
+			out := g.Pix[y*g.Stride:]
+			for x := 0; x < w; x++ {
+				r, gr, bl, _ := m.YCbCrAt(b.Min.X+x, b.Min.Y+y).RGBA()
+				out[x] = lum(r>>8, gr>>8, bl>>8)
+			}
+		}
+	default:
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				c := color.NRGBAModel.Convert(img.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+				g.Pix[y*g.Stride+x] = lum(uint32(c.R), uint32(c.G), uint32(c.B))
+			}
 		}
 	}
 	return g
