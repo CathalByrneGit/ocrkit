@@ -44,7 +44,7 @@ Documents:
       -norm -color -resize -words -blank   override how the recogniser is fed (default auto)
       -dpi 200                 PDF rasterisation resolution (needs pdftoppm or mutool)
       -layout pleias           rebuild tables with Pleias-OCR's structure model
-                               (install: ocrkit models install PleIAs/Pleias-OCR -p 'rel2*')
+                               (install: ocrkit models install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy)
       -preset fast|balanced|accurate   speed/accuracy trade-off
       -max-side 960 -box-thresh 0.6 -unclip 1.8 -min-conf 0.5   detector/recogniser tuning
       -review-below 0.8        flag extracted fields below this confidence

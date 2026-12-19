@@ -689,7 +689,7 @@ var knobs = []knob{
 	{label: "CTC blank", help: "model output: which class means \"no character\" (auto: probed)", gets: func(s *app.Settings) *string { return &s.Blank }, opts: app.AdapterChoices["blank"]},
 	{label: "Det normalisation", help: "model input: pixel scaling for the detector", gets: func(s *app.Settings) *string { return &s.DetNorm }, opts: app.AdapterChoices["det_norm"]},
 	{label: "Det colour", help: "model input: channel order the detector expects", gets: func(s *app.Settings) *string { return &s.DetColor }, opts: app.AdapterChoices["det_color"]},
-	{label: "Tables", help: "pleias: rebuild tables with Pleias-OCR's structure model (install PleIAs/Pleias-OCR -p 'rel2*')", gets: func(s *app.Settings) *string { return &s.Layout }, opts: app.LayoutChoices},
+	{label: "Tables", help: "pleias: rebuild tables with Pleias-OCR's structure model (install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy)", gets: func(s *app.Settings) *string { return &s.Layout }, opts: app.LayoutChoices},
 }
 
 // unset names a choice's empty value: "auto", or the first option.

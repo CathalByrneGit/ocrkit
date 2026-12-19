@@ -35,5 +35,5 @@ var KnownModels = []KnownModel{
 	{"PaddlePaddle/PP-OCRv5_mobile_det_onnx", "detector", 5, "29/29", "", nil},
 	{"PaddlePaddle/PP-OCRv6_medium_det_onnx", "detector", 62, "29/29", "", nil},
 	{"PaddlePaddle/PP-OCRv5_server_det_onnx", "detector", 88, "29/29", "slow on CPU", nil},
-	{PleiasRepo, "layout", 16, "", "table structure; choose Tables: Pleias model", []string{"rel2*"}},
+	{PleiasRepo, "layout", 16, "", "table structure; choose Tables: Pleias model", TableFiles},
 }
