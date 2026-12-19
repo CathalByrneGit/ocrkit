@@ -56,11 +56,16 @@ func TestEngineOtherRec(t *testing.T) {
 		}
 		return b
 	}
-	e, err := New(ModelSet{Det: rd(filepath.Join(dir, "detection/v3/det.onnx")), Rec: rd(rec), Dict: rd(os.Getenv("OCRKIT_REC_DICT")), Config: rd(os.Getenv("OCRKIT_REC_CONFIG"))}, Options{RecAdapter: Adapter{Resize: os.Getenv("OCRKIT_REC_RESIZE"), Norm: os.Getenv("OCRKIT_REC_NORM")}})
+	det := os.Getenv("OCRKIT_DET")
+	if det == "" {
+		det = filepath.Join(dir, "detection/v3/det.onnx")
+	}
+	e, err := New(ModelSet{Det: rd(det), Rec: rd(rec), RecName: filepath.Base(rec), Dict: rd(os.Getenv("OCRKIT_REC_DICT")), Config: rd(os.Getenv("OCRKIT_REC_CONFIG"))}, Options{RecAdapter: Adapter{Resize: os.Getenv("OCRKIT_REC_RESIZE"), Norm: os.Getenv("OCRKIT_REC_NORM")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%+v", e.Info().Rec)
+	t.Logf("det %+v", e.Info().Det)
+	t.Logf("rec %+v", e.Info().Rec)
 	f, _ := os.Open(img)
 	im, _, err := image.Decode(f)
 	if err != nil {
@@ -71,7 +76,7 @@ func TestEngineOtherRec(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range res.Lines {
-		t.Logf("%.3f %-45q words=%d", l.Confidence, l.Text, len(l.Words))
+		t.Logf("%.3f %-45q words=%d %v", l.Confidence, l.Text, len(l.Words), l.BBox)
 	}
 	t.Logf("timing rec=%v", res.Timing.Recognize)
 }

@@ -26,6 +26,9 @@ type Recognizer struct {
 	tnc     bool // output is [T, N, C]
 	nct     bool // output is [N, C, T]
 	softmax bool
+	out     string // the sequence output
+	lenOut  string // optional int64 [N] output: valid time steps per item
+	widths  string // optional int64 [N] input: valid width per item
 	batch   int
 	workers int
 	info    RecInfo
@@ -60,6 +63,10 @@ type RecOptions struct {
 	Height  int // model input height (default: from model, else 48)
 	Batch   int // crops per inference batch (default 6)
 	Workers int // concurrent batches (default 2)
+	// PreferNorm breaks near-ties in calibration: the normalisation the
+	// detector shipped with this recogniser needed, as models released
+	// together share their pixel convention.
+	PreferNorm string
 }
 
 // LoadDict parses a PaddleOCR dictionary and returns classes with the CTC
@@ -98,7 +105,7 @@ func NewRecognizer(m *onnx.Model, src RecSource, a Adapter, opts RecOptions) (*R
 	}
 	vocab, vsrc := src.Vocab, "dictionary file"
 	if len(vocab) == 0 {
-		vocab, vsrc = src.Config.Vocab, "config file"
+		vocab, vsrc = src.Config.Vocab, nz(src.Config.Source, "config file")
 	}
 	if len(vocab) == 0 {
 		mc := metadataConfig(m.Metadata)
@@ -109,6 +116,9 @@ func NewRecognizer(m *onnx.Model, src RecSource, a Adapter, opts RecOptions) (*R
 	}
 	r := &Recognizer{model: m, height: h, width: w, batch: opts.Batch, workers: opts.Workers}
 	r.info.Vocab, r.info.Chars = vsrc, len(vocab)
+	if err := r.extraInputs(); err != nil {
+		return nil, err
+	}
 
 	// Probe with a blank crop: output layout, class count, logits or
 	// probabilities, and which class the model uses for "nothing".
@@ -127,16 +137,16 @@ func NewRecognizer(m *onnx.Model, src RecSource, a Adapter, opts RecOptions) (*R
 	// the probe's normalisation is refined below; any sensible one finds the layout
 	x := probeFeed.tensor(1, h, pw)
 	probeFeed.put(x, 0, white, h, pw)
-	out, err := m.Run(map[string]*onnx.Tensor{m.Inputs[0].Name: x})
+	out, err := m.Run(r.feeds(x, []int{pw}))
 	if err != nil {
 		return nil, fmt.Errorf("recognition model: probe run: %w", err)
 	}
-	pred := out[m.Outputs[0].Name]
-	if pred == nil || pred.Rank() != 3 {
-		return nil, fmt.Errorf("recognition model: expected a [N,T,C] sequence output (CTC), got %v: not a CTC text recogniser (encoder-decoder models such as TrOCR are not supported)", shapeOf(pred))
+	V := len(vocab)
+	pred := r.pickOutputs(out, V)
+	if pred == nil {
+		return nil, fmt.Errorf("recognition model: expected a [N,T,C] sequence output (CTC), got %v: not a CTC text recogniser (encoder-decoder models such as TrOCR are not supported)", shapeOf(out[m.Outputs[0].Name]))
 	}
 	s := pred.Shape
-	V := len(vocab)
 	fits := func(c int) bool { return c >= V && c <= V+2 }
 	var T, C int
 	switch {
@@ -187,7 +197,19 @@ func NewRecognizer(m *onnx.Model, src RecSource, a Adapter, opts RecOptions) (*R
 	default:
 		blankLast = argmax == C-1 && C != V+2
 	}
+	inVocab := map[string]bool{}
+	for _, c := range vocab {
+		inVocab[c] = true
+	}
+	// Two extra classes: PaddleOCR's blank + characters + space, or, when
+	// the vocabulary already has a space, blank + a no-output separator +
+	// characters (Pleias-OCR). Calibration checks the choice below.
+	sepLayout := C == V+2 && inVocab[" "] && !blankLast
+	var altClasses []string
 	switch {
+	case sepLayout:
+		r.classes = append([]string{"", ""}, vocab...)
+		altClasses = append(append([]string{""}, vocab...), " ")
 	case C == V+2: // PaddleOCR: blank, characters, space
 		r.classes = append(append([]string{""}, vocab...), " ")
 		if blankLast {
@@ -217,7 +239,7 @@ func NewRecognizer(m *onnx.Model, src RecSource, a Adapter, opts RecOptions) (*R
 	// Paddle-convention models (blank + characters + space) read BGR with
 	// (x/255-0.5)/0.5; others default to RGB with the same scaling unless
 	// their config says otherwise.
-	paddle := C == V+2
+	paddle := C == V+2 && !sepLayout
 	r.feed, err = newFeeder(m, a, src.Config, "paddle", paddle)
 	if err != nil {
 		return nil, fmt.Errorf("recognition model: %w", err)
@@ -251,11 +273,11 @@ func NewRecognizer(m *onnx.Model, src RecSource, a Adapter, opts RecOptions) (*R
 	// Settle what the model leaves open by reading rendered words. PaddleOCR
 	// models (blank + characters + space) follow a known convention.
 	if !paddle && (auto(a.Norm) || auto(a.Color) || (auto(a.Resize) && w > 0)) {
-		inVocab := map[string]bool{}
-		for _, c := range vocab {
-			inVocab[c] = true
+		layouts := [][]string{r.classes}
+		if altClasses != nil {
+			layouts = append(layouts, altClasses)
 		}
-		if best, score, ok := r.calibrate(a, src.Config, inVocab); ok {
+		if best, score, ok := r.calibrate(a, src.Config, inVocab, layouts, opts.PreferNorm); ok {
 			if f, err := newFeeder(m, best, src.Config, "paddle", false); err == nil {
 				r.feed, r.stretch = f, best.Resize == "stretch" && w > 0
 				r.info.Norm, r.info.Color = nz(best.Norm, "config"), map[bool]string{true: "bgr", false: "rgb"}[f.bgr]
@@ -472,7 +494,7 @@ func (r *Recognizer) runBatch(units []unit, idx []int) ([]RecResult, error) {
 		for _, i := range idx {
 			maxRatio = math.Max(maxRatio, units[i].ratio)
 		}
-		W = int(float64(H) * maxRatio)
+		W = (int(float64(H)*maxRatio) + 3) / 4 * 4
 	}
 	x := r.feed.tensor(len(idx), H, W)
 	widths := make([]int, len(idx))
@@ -490,11 +512,11 @@ func (r *Recognizer) runBatch(units []unit, idx []int) ([]RecResult, error) {
 		}
 		r.feed.put(x, k, small, H, W)
 	}
-	out, err := r.model.Run(map[string]*onnx.Tensor{r.model.Inputs[0].Name: x})
+	out, err := r.model.Run(r.feeds(x, widths))
 	if err != nil {
 		return nil, err
 	}
-	pred := out[r.model.Outputs[0].Name]
+	pred := out[r.out]
 	var T, C int
 	switch {
 	case r.tnc:
@@ -505,16 +527,24 @@ func (r *Recognizer) runBatch(units []unit, idx []int) ([]RecResult, error) {
 		T, C = pred.Shape[1], pred.Shape[2]
 	}
 	results := make([]RecResult, len(idx))
+	lens := out[r.lenOut]
 	for k := range idx {
-		rows := make([][]float32, T)
-		for t := 0; t < T; t++ {
+		valid := T
+		scale := float64(W) / float64(widths[k])
+		if lens != nil && k < len(lens.I) && int(lens.I[k]) > 0 && int(lens.I[k]) < T {
+			// frames past the item's valid length are padding
+			scale *= float64(lens.I[k]) / float64(T)
+			valid = int(lens.I[k])
+		}
+		rows := make([][]float32, valid)
+		for t := 0; t < valid; t++ {
 			row := r.row(pred, k, t, T, C)
 			if r.softmax {
 				row = softmaxCopy(row)
 			}
 			rows[t] = row
 		}
-		results[k] = r.ctcDecode(rows, float64(W)/float64(widths[k]))
+		results[k] = r.ctcDecode(rows, scale)
 	}
 	return results, nil
 }
@@ -550,4 +580,54 @@ func (r *Recognizer) ctcDecode(rows [][]float32, widthScale float64) RecResult {
 		res.Confidence = float32(confSum / float64(n))
 	}
 	return res
+}
+
+// extraInputs accepts models with a second input holding each item's valid
+// width (int64 [N]), as recognisers that mask padding take.
+func (r *Recognizer) extraInputs() error {
+	for _, in := range r.model.Inputs[1:] {
+		if in.ElemType != 7 || len(in.Dims) != 1 { // 7: ONNX INT64
+			return fmt.Errorf("recognition model: input %q %s is not one ocrkit knows how to fill: only an image and an int64 [N] width input are supported", in.Name, in.ShapeString())
+		}
+		if r.widths != "" {
+			return fmt.Errorf("recognition model: more than one width input (%q, %q)", r.widths, in.Name)
+		}
+		r.widths = in.Name
+	}
+	return nil
+}
+
+// feeds builds the model inputs: the image batch, plus valid widths.
+func (r *Recognizer) feeds(x *onnx.Tensor, widths []int) map[string]*onnx.Tensor {
+	f := map[string]*onnx.Tensor{r.model.Inputs[0].Name: x}
+	if r.widths != "" {
+		w := make([]int64, len(widths))
+		for i, v := range widths {
+			w[i] = int64(v)
+		}
+		f[r.widths] = onnx.FromInts(w, len(w))
+	}
+	return f
+}
+
+// pickOutputs finds the CTC sequence output (rank 3, a class axis that fits
+// the vocabulary) and an optional int64 [N] length output.
+func (r *Recognizer) pickOutputs(out map[string]*onnx.Tensor, V int) *onnx.Tensor {
+	fits := func(c int) bool { return c >= V && c <= V+2 }
+	var pred *onnx.Tensor
+	for _, o := range r.model.Outputs {
+		t := out[o.Name]
+		if t == nil {
+			continue
+		}
+		switch {
+		case t.DType == onnx.Float32 && t.Rank() == 3 && pred == nil:
+			if fits(t.Shape[2]) || fits(t.Shape[1]) || o.Name == r.model.Outputs[0].Name {
+				pred, r.out = t, o.Name
+			}
+		case t.DType == onnx.Int64 && t.Rank() == 1 && r.lenOut == "":
+			r.lenOut = o.Name
+		}
+	}
+	return pred
 }

@@ -364,6 +364,7 @@ func (s *Store) Engine(sp Spec) (*ocr.Engine, error) {
 	if ms.Rec, err = s.Fetch(r.Rec); err != nil {
 		return nil, err
 	}
+	ms.RecName = path.Base(r.Rec.Path)
 	if r.Dict != nil {
 		if ms.Dict, err = s.Fetch(*r.Dict); err != nil {
 			return nil, err

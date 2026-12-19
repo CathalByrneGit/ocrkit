@@ -39,6 +39,10 @@ func (o *DetOptions) defaults() {
 // outputs a text probability map: DBNet (PaddleOCR, docTR) and CRAFT-like
 // models. Input layout and fixed sizes come from the model; the output map
 // is the first channel, passed through a sigmoid when it holds logits.
+//
+// Models that also output a two-channel distance map the size of the text
+// map (distance from each text-core pixel to the line's top and bottom, as
+// Pleias-OCR does) get boxes from those distances instead of DB unclipping.
 type Detector struct {
 	model *onnx.Model
 	opts  DetOptions
@@ -53,6 +57,10 @@ type DetInfo struct {
 	Input string `json:"input"`
 	Norm  string `json:"norm"`
 	Color string `json:"color"`
+	Boxes string `json:"boxes,omitempty"` // "unclip" (DB) or "distance"
+	// Calibrated says which input scaling detecting a rendered test page
+	// chose, when the model left it open.
+	Calibrated string `json:"calibrated,omitempty"`
 }
 
 // NewDetector prepares a detector. a overrides colour and normalisation
@@ -82,7 +90,90 @@ func NewDetector(m *onnx.Model, opts DetOptions, a Adapter) (*Detector, error) {
 	if auto(a.Color) {
 		d.info.Color = map[bool]string{true: "bgr", false: "rgb"}[f.bgr]
 	}
+	if f.ch == 1 {
+		d.info.Color = "gray"
+	}
+	d.info.Boxes = "unclip"
+	if len(m.Outputs) > 1 {
+		if dd := m.Outputs[1].Dims; len(dd) == 4 && dd[1].Value == 2 {
+			d.info.Boxes = "distance"
+		}
+	}
+	if auto(a.Norm) {
+		d.calibrate(a)
+	}
 	return d, nil
+}
+
+// calibrate detects a rendered test page under each candidate input
+// scaling and keeps the first that finds its lines (ImageNet, PaddleOCR's
+// convention, first, so those detectors cost one run).
+func (d *Detector) calibrate(a Adapter) {
+	page, lines := testPage()
+	if page == nil {
+		return
+	}
+	saved := d.feed
+	best, bestScore, bestName := d.feed, -1.0, ""
+	for _, n := range []string{"imagenet", "invert", "unit", "paddle"} {
+		try := a
+		try.Norm = n
+		f, err := newFeeder(d.model, try, ModelConfig{}, "imagenet", saved.bgr)
+		if err != nil {
+			continue
+		}
+		d.feed = f
+		quads, _, err := d.Detect(page)
+		if err != nil {
+			continue
+		}
+		score := pageScore(quads, lines)
+		if score > bestScore {
+			best, bestScore, bestName = f, score, n
+		}
+		if score >= 0.6 {
+			break
+		}
+	}
+	d.feed = saved
+	if bestScore >= 0.3 {
+		d.feed = best
+		d.info.Norm = bestName
+		if bestName != "imagenet" {
+			d.info.Calibrated = fmt.Sprintf("%s (found %.0f%% of test lines)", bestName, bestScore*100)
+		}
+	}
+}
+
+// pageScore is the mean, over the true lines, of the best overlap (IoU)
+// with a detected box.
+func pageScore(quads []Quad, lines []Rect) float64 {
+	if len(lines) == 0 {
+		return 0
+	}
+	total := 0.0
+	for _, l := range lines {
+		best := 0.0
+		for _, q := range quads {
+			best = math.Max(best, iou(q.Bounds(), l))
+		}
+		total += best
+	}
+	// stray boxes beyond the lines cost a little
+	if extra := len(quads) - len(lines); extra > 0 {
+		total -= 0.1 * float64(extra)
+	}
+	return math.Max(0, total/float64(len(lines)))
+}
+
+func iou(a, b Rect) float64 {
+	ix := math.Min(a.X1, b.X1) - math.Max(a.X0, b.X0)
+	iy := math.Min(a.Y1, b.Y1) - math.Max(a.Y0, b.Y0)
+	if ix <= 0 || iy <= 0 {
+		return 0
+	}
+	in := ix * iy
+	return in / (a.W()*a.H() + b.W()*b.H() - in)
 }
 
 // Info reports what the detector detected about its model.
@@ -121,8 +212,21 @@ func (d *Detector) Detect(img *RGB) ([]Quad, []float32, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	quads, scores := d.boxesFromBitmap(prob, pw, ph, img.W, img.H)
+	dist := distMap(d.model, out, pw, ph)
+	quads, scores := d.boxesFromBitmap(prob, dist, pw, ph, img.W, img.H)
 	return sortQuads(quads, scores)
+}
+
+// distMap finds a [1,2,H,W] output beside the text map: per-pixel distances
+// (in map pixels) to the top and bottom of the text line.
+func distMap(m *onnx.Model, out map[string]*onnx.Tensor, w, h int) []float32 {
+	for _, o := range m.Outputs[1:] {
+		t := out[o.Name]
+		if t != nil && t.DType == onnx.Float32 && len(t.Shape) == 4 && t.Shape[0] == 1 && t.Shape[1] == 2 && t.Shape[2] == h && t.Shape[3] == w {
+			return t.F
+		}
+	}
+	return nil
 }
 
 // probMap takes the text probability map out of a detector's output:
@@ -168,7 +272,7 @@ func probMap(t *onnx.Tensor) ([]float32, int, int, error) {
 	return out, w, h, nil
 }
 
-func (d *Detector) boxesFromBitmap(pred []float32, w, h, destW, destH int) ([]Quad, []float32) {
+func (d *Detector) boxesFromBitmap(pred, distm []float32, w, h, destW, destH int) ([]Quad, []float32) {
 	thr := d.opts.Thresh
 	labels := make([]int32, w*h)
 	var quads []Quad
@@ -184,6 +288,8 @@ func (d *Detector) boxesFromBitmap(pred []float32, w, h, destW, destH int) ([]Qu
 		rowMin := map[int]int{}
 		rowMax := map[int]int{}
 		count := 0
+		var sumTop, sumBot, sumP, peak float64
+		minX, maxX := w, -1
 		stack = append(stack[:0], start)
 		labels[start] = label
 		for len(stack) > 0 {
@@ -191,6 +297,13 @@ func (d *Detector) boxesFromBitmap(pred []float32, w, h, destW, destH int) ([]Qu
 			stack = stack[:len(stack)-1]
 			px, py := p%w, p/w
 			count++
+			sumP += float64(pred[p])
+			peak = math.Max(peak, float64(pred[p]))
+			if distm != nil {
+				sumTop += float64(py) + 0.5 - float64(distm[p])
+				sumBot += float64(py) + 0.5 + float64(distm[w*h+p])
+				minX, maxX = min(minX, px), max(maxX, px)
+			}
 			if v, ok := rowMin[py]; !ok || px < v {
 				rowMin[py] = px
 			}
@@ -216,6 +329,13 @@ func (d *Detector) boxesFromBitmap(pred []float32, w, h, destW, destH int) ([]Qu
 			}
 		}
 		if count < 4 || len(quads) >= 1000 {
+			continue
+		}
+		if distm != nil {
+			if q, score, ok := d.distanceBox(count, sumTop, sumBot, sumP, peak, minX, maxX, w, h, destW, destH); ok {
+				quads = append(quads, q)
+				scores = append(scores, score)
+			}
 			continue
 		}
 		pts := make([]Point, 0, 2*len(rowMin))
@@ -253,6 +373,34 @@ func (d *Detector) boxesFromBitmap(pred []float32, w, h, destW, destH int) ([]Qu
 		scores = append(scores, score)
 	}
 	return quads, scores
+}
+
+// distanceBox turns a text-core component into a box: top and bottom are
+// the mean distances predicted over its pixels, and the sides are extended
+// by a fraction of the line height (the core stops short of the ends).
+// The box threshold applies to the core's peak: a short word or a single
+// digit has a thin core whose mean is low even when its centre is sure.
+func (d *Detector) distanceBox(count int, sumTop, sumBot, sumP, peak float64, minX, maxX, w, h, destW, destH int) (Quad, float32, bool) {
+	n := float64(count)
+	top, bot := sumTop/n, sumBot/n
+	lh := math.Max(1, bot-top)
+	score := float32(sumP / n)
+	if peak < float64(d.opts.BoxThresh) || lh < d.opts.MinSize/2 {
+		return Quad{}, 0, false
+	}
+	// sides: the core stops short of the line ends; then a margin of 9% of
+	// the height all round, the context such recognisers are trained with
+	m := 0.09 * lh
+	x0, x1 := float64(minX)-0.15*lh-m, float64(maxX+1)+0.15*lh+m
+	top, bot = top-m, bot+m
+	sx, sy := float64(destW)/float64(w), float64(destH)/float64(h)
+	cl := func(v, hi float64) float64 { return math.Max(0, math.Min(hi, math.Round(v))) }
+	X0, X1 := cl(x0*sx, float64(destW)), cl(x1*sx, float64(destW))
+	Y0, Y1 := cl(top*sy, float64(destH)), cl(bot*sy, float64(destH))
+	if X1-X0 <= 3 || Y1-Y0 <= 3 {
+		return Quad{}, 0, false
+	}
+	return Quad{{X0, Y0}, {X1, Y0}, {X1, Y1}, {X0, Y1}}, score, true
 }
 
 func boxScore(pred []float32, w, h int, q Quad) float32 {

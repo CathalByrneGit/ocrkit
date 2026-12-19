@@ -97,3 +97,35 @@ func TestRenderWord(t *testing.T) {
 		t.Errorf("rendered %d dark pixels", dark)
 	}
 }
+
+func TestParseConfigPerModel(t *testing.T) {
+	data := []byte(`{"base": ["a", "b", " "], "world": ["x"], "hw_latin": ["l"]}`)
+	for model, want := range map[string]string{"rec_base.onnx": "a", "onnx/rec_world.onnx": "x", "rec_hw_latin.onnx": "l", "hw_latin": "l"} {
+		if got := ParseConfigFor(data, model).Vocab; len(got) == 0 || got[0] != want {
+			t.Errorf("%s: %q", model, got)
+		}
+	}
+	if got := ParseConfigFor(data, "other.onnx").Vocab; got != nil {
+		t.Errorf("no match should give nothing, got %q", got)
+	}
+	if got := ParseConfig([]byte(`["0","1"]`)).Vocab; len(got) != 2 {
+		t.Errorf("plain list: %q", got)
+	}
+}
+
+func TestInvertNorm(t *testing.T) {
+	mean, std, ok := normPreset("invert")
+	if !ok {
+		t.Fatal("invert missing")
+	}
+	f := &feeder{ch: 1, mean: mean, std: std}
+	if v := (1 - mean[0]) / std[0]; v != 0 { // white paper
+		t.Errorf("white → %v", v)
+	}
+	if v := (0 - mean[0]) / std[0]; v != 1 { // black ink
+		t.Errorf("black → %v", v)
+	}
+	if f.pad(0) != 0 {
+		t.Errorf("pad %v, want paper (0)", f.pad(0))
+	}
+}

@@ -35,6 +35,30 @@ func TestInstalledSets(t *testing.T) {
 	}
 }
 
+// TestInstalledSetsPerModelVocab covers a Pleias-OCR-like repo: several
+// recognisers sharing one vocabs.json, two detectors, a root config.json
+// without characters.
+func TestInstalledSetsPerModelVocab(t *testing.T) {
+	in := &Installed{Repo: "org/ocr", Files: []hub.File{
+		{Path: "config.json"}, {Path: "onnx/manifest.json"}, {Path: "onnx/vocabs.json"},
+		{Path: "onnx/det.onnx"}, {Path: "onnx/det_music.onnx"}, {Path: "onnx/rec_base.onnx"}, {Path: "onnx/rec_world.onnx"},
+	}, Models: []ModelCheck{
+		{Path: "onnx/det.onnx", Compatible: true, Outputs: []string{"seg[B,1,Ho,Wo]", "dist[B,2,Ho,Wo]"}},
+		{Path: "onnx/det_music.onnx", Compatible: true, Outputs: []string{"seg[B,1,Ho,Wo]"}},
+		{Path: "onnx/rec_base.onnx", Compatible: true, Outputs: []string{"lg[B,T,2595]", "ln[B]"}},
+		{Path: "onnx/rec_world.onnx", Compatible: true, Outputs: []string{"lg[B,T,3369]", "ln[B]"}},
+	}}
+	sets := installedSets(in)
+	if len(sets) != 2 {
+		t.Fatalf("sets: %+v", sets)
+	}
+	for _, s := range sets {
+		if s.Config != "hf:org/ocr/onnx/vocabs.json" || s.Det != "hf:org/ocr/onnx/det.onnx" {
+			t.Errorf("%s: config %s det %s", s.Rec, s.Config, s.Det)
+		}
+	}
+}
+
 func TestResolveOverrides(t *testing.T) {
 	s := &Store{Dir: t.TempDir(), Offline: true}
 	r, err := s.Resolve(Spec{Model: "latin"})

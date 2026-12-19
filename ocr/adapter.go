@@ -28,8 +28,9 @@ type Adapter struct {
 
 func auto(s string) bool { return s == "" || s == "auto" }
 
-// Norms names the normalisation presets.
-var Norms = []string{"auto", "paddle", "imagenet", "unit", "raw"}
+// Norms names the normalisation presets. invert is 1-x/255: dark ink becomes
+// high values (Pleias-OCR and other models trained on inverted pages).
+var Norms = []string{"auto", "paddle", "imagenet", "unit", "invert", "raw"}
 
 func normPreset(name string) (mean, std [3]float32, ok bool) {
 	switch name {
@@ -41,6 +42,8 @@ func normPreset(name string) (mean, std [3]float32, ok bool) {
 		return [3]float32{}, [3]float32{1, 1, 1}, true
 	case "raw":
 		return [3]float32{}, [3]float32{1.0 / 255, 1.0 / 255, 1.0 / 255}, true
+	case "invert":
+		return [3]float32{1, 1, 1}, [3]float32{-1, -1, -1}, true
 	}
 	return mean, std, false
 }
@@ -56,8 +59,25 @@ type ModelConfig struct {
 
 // ParseConfig reads vocab, mean/std and input shape from JSON or YAML-ish
 // config text. Unknown formats return an empty config.
-func ParseConfig(data []byte) ModelConfig {
+func ParseConfig(data []byte) ModelConfig { return ParseConfigFor(data, "") }
+
+// ParseConfigFor is ParseConfig for the model file named model. A JSON
+// file that holds one character list per model ({"base": [...], "cjk":
+// [...]}, as Pleias-OCR ships) gives the list whose key matches the model
+// name: "rec_base.onnx" picks "base".
+func ParseConfigFor(data []byte, model string) ModelConfig {
 	var cfg ModelConfig
+	var list []string
+	if json.Unmarshal(data, &list) == nil && len(list) > 0 {
+		return ModelConfig{Vocab: list}
+	}
+	var lists map[string][]string
+	if json.Unmarshal(data, &lists) == nil && len(lists) > 0 {
+		if k := pickList(lists, model); k != "" {
+			return ModelConfig{Vocab: lists[k], Source: "config file (" + k + ")"}
+		}
+		return cfg
+	}
 	var m map[string]any
 	if json.Unmarshal(data, &m) == nil {
 		flat := map[string]any{}
@@ -128,6 +148,42 @@ func ParseConfig(data []byte) ModelConfig {
 		}
 	}
 	return cfg
+}
+
+// pickList chooses the per-model list for a model file name: an exact key,
+// the name minus a role prefix (rec_, recognition_), or the longest key the
+// name ends with. With one list, that one.
+func pickList(lists map[string][]string, model string) string {
+	stem := strings.ToLower(model)
+	if i := strings.LastIndexAny(stem, "/\\"); i >= 0 {
+		stem = stem[i+1:]
+	}
+	stem = strings.TrimSuffix(stem, ".onnx")
+	cands := []string{stem}
+	for _, p := range []string{"rec_", "recognition_", "rec-", "recognizer_"} {
+		if strings.HasPrefix(stem, p) {
+			cands = append(cands, strings.TrimPrefix(stem, p))
+		}
+	}
+	for _, c := range cands {
+		for k := range lists {
+			if strings.EqualFold(k, c) {
+				return k
+			}
+		}
+	}
+	best := ""
+	for k := range lists {
+		if strings.HasSuffix(stem, strings.ToLower(k)) && len(k) > len(best) {
+			best = k
+		}
+	}
+	if best == "" && len(lists) == 1 {
+		for k := range lists {
+			best = k
+		}
+	}
+	return best
 }
 
 var vocabKeys = []string{"character", "characters", "character_set", "charset", "vocab", "alphabet", "chars"}
@@ -239,7 +295,12 @@ type feeder struct {
 
 // pad is the normalised value of mid-grey, used for padding (0 with the
 // paddle normalisation, as PaddleOCR pads).
-func (f *feeder) pad(c int) float32 { return (0.5 - f.mean[c]) / f.std[c] }
+func (f *feeder) pad(c int) float32 {
+	if f.std[c] < 0 {
+		return 0 // inverted input: pad with paper (0), as such models are trained
+	}
+	return (0.5 - f.mean[c]) / f.std[c]
+}
 
 // put writes img (already resized) at batch index b of a tensor whose
 // spatial size is H×W, padding the rest with grey.

@@ -182,6 +182,7 @@ func isConfig(p string) bool {
 
 var (
 	notDict   = regexp.MustCompile(`(?i)^(readme|requirements|license|notice|changelog|merges)`)
+	charFile  = regexp.MustCompile(`(?i)^(vocabs?|dict|charset|characters?|alphabet|keys)[^/]*\.(json|ya?ml)$`)
 	notConfig = regexp.MustCompile(`(?i)^(tokenizer|special_tokens|generation_config|added_tokens|vocab\.json|merges)`)
 )
 
@@ -214,14 +215,15 @@ func nearest(p string, files []hub.File, prefer func(string) bool) (hub.File, bo
 		if prefer != nil && prefer(f.Path) {
 			score += 5
 		}
-		if score > bestScore {
+		if score > bestScore || (score == bestScore && len(f.Path) < len(best.Path)) {
 			best, bestScore = f, score
 		}
 	}
 	return best, bestScore >= 0
 }
 
-// nearestConfig prefers <model>.yaml / .json beside the model, then
+// nearestConfig prefers <model>.yaml / .json beside the model, then a
+// character file in its directory (vocabs.json, charset.json), then
 // config.json in its directory or the repository root.
 func nearestConfig(p string, files []hub.File) (hub.File, bool) {
 	stem := strings.TrimSuffix(p, path.Ext(p))
@@ -230,6 +232,11 @@ func nearestConfig(p string, files []hub.File) (hub.File, bool) {
 			if f.Path == stem+ext {
 				return f, true
 			}
+		}
+	}
+	for _, f := range files {
+		if path.Dir(f.Path) == path.Dir(p) && charFile.MatchString(path.Base(f.Path)) {
+			return f, true
 		}
 	}
 	for _, d := range []string{path.Dir(p), "."} {

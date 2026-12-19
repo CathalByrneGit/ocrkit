@@ -72,6 +72,9 @@ type ModelSet struct {
 	// Config is a companion config file (config.json, a YAML model card)
 	// with vocab, mean/std or input shape. Optional.
 	Config []byte
+	// RecName is the recogniser's file name, used to pick its list from a
+	// config that holds one character list per model.
+	RecName string
 }
 
 // New builds an engine from model bytes.
@@ -92,13 +95,13 @@ func New(ms ModelSet, opts Options) (*Engine, error) {
 		src.Vocab = LoadDictLines(ms.Dict)
 	}
 	if len(ms.Config) > 0 {
-		src.Config = ParseConfig(ms.Config)
+		src.Config = ParseConfigFor(ms.Config, ms.RecName)
 	}
 	det, err := NewDetector(dm, opts.Det, opts.DetAdapter)
 	if err != nil {
 		return nil, err
 	}
-	rec, err := NewRecognizer(rm, src, opts.RecAdapter, opts.Rec)
+	rec, err := NewRecognizer(rm, src, opts.RecAdapter, recOpts(opts.Rec, det))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +124,7 @@ func (e *Engine) WithOptions(o Options) (*Engine, error) {
 		}
 	}
 	if !sameAdapter(o.RecAdapter, e.opts.RecAdapter) {
-		if n.rec, err = NewRecognizer(e.rec.model, e.src, o.RecAdapter, o.Rec); err != nil {
+		if n.rec, err = NewRecognizer(e.rec.model, e.src, o.RecAdapter, recOpts(o.Rec, n.det)); err != nil {
 			return nil, err
 		}
 	}
@@ -231,3 +234,12 @@ func splitWords(r RecResult, q Quad) []Word {
 }
 
 func clamp01(v float64) float64 { return min(1, max(0, v)) }
+
+// recOpts passes the detector's calibrated normalisation to the
+// recogniser as a tie-breaker.
+func recOpts(o RecOptions, det *Detector) RecOptions {
+	if o.PreferNorm == "" && det != nil && det.info.Calibrated != "" {
+		o.PreferNorm = det.info.Norm
+	}
+	return o
+}
