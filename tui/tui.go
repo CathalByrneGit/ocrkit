@@ -132,8 +132,8 @@ func (m *model) lang() string { return models.Packs()[m.langIdx].Name }
 // ---------- messages ----------
 
 type ocrProgressMsg struct {
-	entry      *docEntry
-	page, of   int
+	entry    *docEntry
+	page, of int
 }
 type ocrDoneMsg struct {
 	entry *docEntry
@@ -183,7 +183,7 @@ func (m *model) nextJob() tea.Cmd {
 			}
 			res, err := app.Process(m.store, app.Request{
 				Data: data, Name: filepath.Base(entry.path), Schema: schema, DayFirst: true,
-				Spec: models.Spec{Lang: lang},
+				Spec:     models.Spec{Lang: lang},
 				Progress: func(p, n int) { entry.page, entry.pages = p, n },
 			})
 			return ocrDoneMsg{entry, res, err}

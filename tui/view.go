@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	onnx "github.com/ocrkit/goonnx"
 	"go.kenn.io/kit/tui/helplayout"
