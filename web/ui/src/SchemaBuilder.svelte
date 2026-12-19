@@ -247,13 +247,14 @@
   .spacer { flex: 1; }
   .frame { border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-inset); overflow: hidden; }
   .frame-head {
-    display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 7.5rem) auto; gap: var(--space-2); align-items: center;
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 7.5rem) var(--control-height-sm, 24px) var(--control-height-sm, 24px);
+    gap: var(--space-1); align-items: center; position: relative; min-height: 18px;
     padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border-default);
   }
   .frame-head .h:first-child { grid-column: 2; }
   .h { font-size: var(--font-size-2xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .bulk {
-    justify-self: end; padding: 0 var(--space-1); border: 0; background: none; font: inherit; font-size: var(--font-size-xs);
+    position: absolute; right: var(--space-2); top: 50%; transform: translateY(-50%); padding: 0 var(--space-1); border: 0; background: none; font: inherit; font-size: var(--font-size-xs);
     color: var(--accent-blue); cursor: pointer; border-radius: var(--radius-sm); white-space: nowrap;
   }
   .bulk:hover { text-decoration: underline; }
@@ -261,7 +262,7 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .tree { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2); }
   .field { display: flex; flex-direction: column; gap: 2px; }
-  .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 7.5rem) auto auto; gap: var(--space-1); align-items: center; }
+  .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 7.5rem) var(--control-height-sm, 24px) var(--control-height-sm, 24px); gap: var(--space-1); align-items: center; }
   .row :global(.kit-select-dropdown) { min-width: 0; }
   .name, .type { min-width: 0; }
   .twisty, .twisty-pad { width: 18px; height: 24px; }

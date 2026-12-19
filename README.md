@@ -23,11 +23,13 @@ Inspired by hosted tools such as LlamaExtract, all of it runs locally:
 
 - **Citations.** Every extracted value records the page, a bounding box (word-level
   where possible) and the OCR line it came from. The web UI shows a crop of
-  that region beside each value, and the locate button highlights it on the page.
+  that region beside each value and keeps the page beside the results: hover a
+  field to outline where it was read, and the locate button pins it.
 - **Confidence and review.** Each field's confidence combines OCR confidence with
   how the value was found (`key_value` > `label` > `table` > `pattern` > `entity`).
-  Fields below the review threshold (default 0.8), and missing ones, are flagged.
-- **Suggest from a sample.** `ocrkit schema` or the web UI's "Suggest from document"
+  Fields below the review threshold (default 0.8), and missing or empty ones, are
+  flagged.
+- **Suggest from a sample.** `ocrkit schema` or the web UI's **Suggest**
   drafts a schema from the key/values, sections (as nested objects) and tables found. Edit it in the field builder
   or as JSON.
 - **Batch.** `extract -jsonl` writes one JSON record per document. `csv -what records`
@@ -151,7 +153,7 @@ Only the shiki grammars the UI uses (JSON, YAML) are bundled; see
 For development, run `ocrkit serve` and `npm run dev` in `web/ui`. Vite
 proxies `/api` to port 8080.
 
-![Web](docs/screenshots/web-markdown.png)
+![Web UI: fields with their sources, and the page they were read from](docs/screenshots/web-extract.png)
 
 ## Build
 
