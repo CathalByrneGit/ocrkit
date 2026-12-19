@@ -8,6 +8,9 @@ export type FieldNode = {
   labels: string;
   elem: string; // list element type
   children: FieldNode[];
+  // builder UI state, not serialised
+  collapsed?: boolean;
+  details?: boolean;
 };
 
 export const scalarTypes = ["string", "number", "integer", "money", "date", "email", "phone", "url", "boolean"];
@@ -209,4 +212,87 @@ export function flattenObjects(v: Record<string, unknown>, prefix = ""): [string
     else out.push([p, x]);
   }
   return out;
+}
+
+export type SchemaCheck = { ok: boolean; message: string; nodes: FieldNode[] | null };
+
+/** Validate schema text for the editor: where JSON breaks (line and
+ *  column), or whether valid JSON holds any fields. */
+export function checkSchema(text: string): SchemaCheck {
+  if (!text.trim()) return { ok: true, message: "", nodes: [] };
+  try {
+    JSON.parse(text);
+  } catch (e) {
+    let hint = "";
+    if (/'[^'\n]*'\s*:/.test(text)) hint = " JSON needs double quotes around names and strings.";
+    else if (/,\s*[}\]]/.test(text)) hint = " JSON does not allow a comma before } or ].";
+    return { ok: false, message: `Not valid JSON: ${jsonErrorAt(text, String((e as Error).message))}.${hint}`, nodes: null };
+  }
+  const nodes = parseSchema(text);
+  if (!nodes) return { ok: false, message: "Valid JSON, but not a schema: expected an object such as {\"total\": \"money\"}.", nodes: null };
+  const n = countLeaves(nodes);
+  if (!n) return { ok: false, message: "Valid JSON, but no fields found: use a field map, {\"fields\": …} or a JSON Schema with \"properties\".", nodes };
+  return { ok: true, message: `Valid · ${n} field${n === 1 ? "" : "s"}`, nodes };
+}
+
+// jsonErrorAt turns a JSON.parse message into "what, at line L column C".
+function jsonErrorAt(text: string, msg: string): string {
+  const what = msg
+    .replace(/^JSON\.parse:\s*/, "")
+    .replace(/\s*(in JSON )?at (position \d+|line \d+ column \d+).*$/, "")
+    .replace(/ of the JSON data$/, "")
+    .replace(/, .*is not valid JSON$/s, "");
+  let line = 0, col = 0;
+  const lc = /line (\d+) column (\d+)/.exec(msg);
+  const pos = /position (\d+)/.exec(msg);
+  if (lc) {
+    line = +lc[1];
+    col = +lc[2];
+  } else {
+    const at = pos ? +pos[1] : errorOffset(text);
+    const before = text.slice(0, at).split("\n");
+    line = before.length;
+    col = before[before.length - 1].length + 1;
+  }
+  return line ? `${what} (line ${line}, column ${col})` : what;
+}
+
+// errorOffset finds where JSON breaks when the engine does not say: every
+// prefix before the error fails only for ending early, every prefix past
+// it fails for another reason.
+function errorOffset(text: string): number {
+  const early = (n: number) => {
+    const prefix = text.slice(0, n);
+    try {
+      JSON.parse(prefix);
+      return true;
+    } catch (e) {
+      const m = String((e as Error).message);
+      if (/end of (JSON )?(input|data)|unterminated|unexpected end/i.test(m)) return true;
+      const at = reportedOffset(prefix, m);
+      return at !== null && at >= prefix.trimEnd().length;
+    }
+  };
+  let lo = 0, hi = text.length; // early(lo) holds, early(hi) does not
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (early(mid)) lo = mid;
+    else hi = mid;
+  }
+  // point at the offending character, skipping whitespace
+  let i = lo;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
+// reportedOffset reads the offset an engine's message gives, if any.
+function reportedOffset(text: string, msg: string): number | null {
+  const pos = /position (\d+)/.exec(msg);
+  if (pos) return +pos[1];
+  const lc = /line (\d+) column (\d+)/.exec(msg);
+  if (!lc) return null;
+  const lines = text.split("\n");
+  let off = 0;
+  for (let i = 0; i < +lc[1] - 1 && i < lines.length; i++) off += lines[i].length + 1;
+  return off + +lc[2] - 1;
 }

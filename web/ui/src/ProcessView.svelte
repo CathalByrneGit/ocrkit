@@ -10,7 +10,7 @@
   import ModelPicker from "./ModelPicker.svelte";
   import SchemaBuilder from "./SchemaBuilder.svelte";
   import Citation from "./Citation.svelte";
-  import { flattenObjects } from "./schema";
+  import { checkSchema, flattenObjects } from "./schema";
 
   interface Props { info: Info | null; models: ModelsResponse | null; onmodels: () => void }
   let { info, models, onmodels }: Props = $props();
@@ -89,6 +89,11 @@
 
   async function run() {
     if (!file) return;
+    const sc = checkSchema(schema);
+    if (!sc.ok) {
+      error = `Extraction schema: ${sc.message}`;
+      return;
+    }
     busy = true;
     error = "";
     const fd = new FormData();

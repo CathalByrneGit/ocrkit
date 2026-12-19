@@ -70,6 +70,12 @@ values the same way: `lines[0].product.sku`.
 
 ![Nested schema in the web UI](docs/screenshots/web-schema.png)
 
+In the web UI, groups and tables collapse to a one-line summary, and each
+field's page labels open from its tag button. **Paste JSON** (or Ctrl/Cmd+V
+over the field list) loads a schema in any of the forms above. The JSON tab
+checks the text as you type and says where it breaks (line and column), and
+a run with a broken schema is refused with the same message.
+
 ## Models and settings
 
 You choose one model. It can be a language pack (PaddleOCR, downloaded on
