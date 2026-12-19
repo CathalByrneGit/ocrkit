@@ -3,6 +3,7 @@ package doc
 import (
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -262,17 +263,31 @@ func findSection(d *Document, labels []string, opt ExtractOptions) (scope, bool)
 		// lines below, same column
 		colX0 := hb.X0 - lh
 		colX1 := math.Max(hb.X1, hb.X0+0.35*float64(p.Width))
-		var below []ocr.Line
+		// a table under the panel ends it, however close it starts. Panels
+		// set side by side ("Bill to" beside "Ship to") read as a table that
+		// holds the heading itself; that one is the panel, not an end.
+		inTable := map[int]bool{}
+		for _, b := range p.Blocks {
+			if b.Type == Table && !slices.Contains(b.Lines, hi) {
+				for _, li := range b.Lines {
+					inTable[li] = true
+				}
+			}
+		}
+		var below []int
 		for li, l := range p.Lines {
-			if li == hi || l.BBox.Y0 < hb.Y1-2 || l.BBox.X0 < colX0 || l.BBox.X0 > colX1 {
+			// below the heading: the line's middle, not its top, as tightly set
+			// lines have boxes that overlap the heading's by a few pixels
+			if li == hi || (l.BBox.Y0+l.BBox.Y1)/2 < hb.Y1-0.2*lh || l.BBox.X0 < colX0 || l.BBox.X0 > colX1 {
 				continue
 			}
-			below = append(below, l)
+			below = append(below, li)
 		}
-		sort.Slice(below, func(i, j int) bool { return below[i].BBox.Y0 < below[j].BBox.Y0 })
+		sort.Slice(below, func(i, j int) bool { return p.Lines[below[i]].BBox.Y0 < p.Lines[below[j]].BBox.Y0 })
 		bottom := hb.Y1
-		for _, l := range below {
-			if l.BBox.Y0-bottom > 1.2*lh || len(lines) >= 10 || isSectionHead(l.Text) {
+		for _, li := range below {
+			l := p.Lines[li]
+			if l.BBox.Y0-bottom > 1.2*lh || len(lines) >= 10 || isSectionHead(l.Text) || inTable[li] {
 				break
 			}
 			lines = append(lines, l)
@@ -411,7 +426,9 @@ func fillTable(d *Document, ls []leaf, opt ExtractOptions) ([]map[string]any, st
 			rows = append(rows, obj)
 		}
 	}
-	return rows, raw, true
+	// headers that match but no row that reads is no table: report the
+	// field missing rather than an empty list with the header's confidence
+	return rows, raw, len(rows) > 0
 }
 
 func bestLabel(labels []string, header string) float64 {

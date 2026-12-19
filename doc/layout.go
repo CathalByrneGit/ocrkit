@@ -405,17 +405,58 @@ func makeTable(rows []*row) Block {
 		}
 		cc = append(cc, c)
 	}
+	colOf := func(c cell) int {
+		best, bestOv := 0, math.Inf(-1)
+		for k, cl := range cc {
+			ov := math.Min(cl.x1, c.bbox.X1) - math.Max(cl.x0, c.bbox.X0)
+			if ov > bestOv {
+				best, bestOv = k, ov
+			}
+		}
+		return best
+	}
+	// A header centred in a ruled cell need not overlap the left-aligned
+	// values under it, so overlap alone can split one column in two. While
+	// there are more columns than the widest row has cells, merge the
+	// closest pair of neighbours that never hold cells of the same row.
+	maxCells := 0
+	for _, r := range rows {
+		maxCells = max(maxCells, len(r.cells))
+	}
+	for len(cc) > maxCells {
+		used := make([]map[int]bool, len(cc))
+		for k := range used {
+			used[k] = map[int]bool{}
+		}
+		for ri, r := range rows {
+			for _, c := range r.cells {
+				used[colOf(c)][ri] = true
+			}
+		}
+		pick, gap := -1, math.Inf(1)
+		for k := 0; k+1 < len(cc); k++ {
+			shared := false
+			for ri := range used[k] {
+				if used[k+1][ri] {
+					shared = true
+					break
+				}
+			}
+			if g := cc[k+1].x0 - cc[k].x1; !shared && g < gap {
+				pick, gap = k, g
+			}
+		}
+		if pick < 0 {
+			break
+		}
+		cc[pick].x1 = math.Max(cc[pick].x1, cc[pick+1].x1)
+		cc = append(cc[:pick+1], cc[pick+2:]...)
+	}
 	b := Block{Type: Table, BBox: rows[0].bbox}
 	for _, r := range rows {
 		cells := make([]string, len(cc))
 		for _, c := range r.cells {
-			best, bestOv := 0, math.Inf(-1)
-			for k, cl := range cc {
-				ov := math.Min(cl.x1, c.bbox.X1) - math.Max(cl.x0, c.bbox.X0)
-				if ov > bestOv {
-					best, bestOv = k, ov
-				}
-			}
+			best := colOf(c)
 			if cells[best] != "" {
 				cells[best] += " "
 			}
