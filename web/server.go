@@ -43,6 +43,8 @@ func Handler(store *models.Store, version string) http.Handler {
 	mux.HandleFunc("POST /api/process", s.process)
 	mux.HandleFunc("GET /api/models", s.listModels)
 	mux.HandleFunc("POST /api/models/pull", s.pull)
+	mux.HandleFunc("DELETE /api/models/pack", s.removePack)
+	mux.HandleFunc("POST /api/records.csv", s.recordsCSV)
 	mux.HandleFunc("GET /api/hub/search", s.search)
 	mux.HandleFunc("GET /api/hub/files", s.files)
 	mux.HandleFunc("POST /api/hub/install", s.install)
@@ -162,6 +164,7 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) {
 		"name":             hdr.Filename, "elapsed_ms": res.Elapsed.Milliseconds(),
 		"markdown": res.Markdown, "text": res.Text, "json": string(js),
 		"extraction": res.Extraction, "csv": csvs, "pages": pages,
+		"record": doc.NewRecord(hdr.Filename, res.Extraction),
 	})
 }
 
@@ -178,7 +181,8 @@ func (s *server) listModels(w http.ResponseWriter, r *http.Request) {
 		}
 		ps = append(ps, packView{p.Name, p.Covers, st, p.SizeMB()})
 	}
-	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "choices": s.store.Choices(), "sets": s.store.Sets(), "dir": models.DefaultDir()})
+	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "choices": s.store.Choices(), "sets": s.store.Sets(), "dir": s.store.CacheDir(),
+		"known": models.KnownModels, "known_checked": models.KnownChecked})
 }
 
 func (s *server) pull(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +202,39 @@ func (s *server) pull(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]string{"status": "ok"})
+}
+
+// recordsCSV turns the records of a batch (one per document, as /api/process
+// returns them) into the CSV that 'ocrkit csv -what records' writes.
+func (s *server) recordsCSV(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	var recs []doc.Record
+	if err := json.NewDecoder(r.Body).Decode(&recs); err != nil {
+		fail(w, 400, fmt.Errorf("records: %w", err))
+		return
+	}
+	b, err := doc.RecordsCSV(recs)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Write(b)
+}
+
+func (s *server) removePack(w http.ResponseWriter, r *http.Request) {
+	lang := r.URL.Query().Get("lang")
+	if _, ok := models.LookupPack(lang); !ok {
+		fail(w, 404, fmt.Errorf("unknown pack %q", lang))
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.store.RemovePack(lang); err != nil {
+		fail(w, 409, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "removed"})
 }
 
 func (s *server) search(w http.ResponseWriter, r *http.Request) {

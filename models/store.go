@@ -76,6 +76,9 @@ func DefaultDir() string {
 	return "ocrkit-models"
 }
 
+// CacheDir is where the store keeps downloaded models.
+func (s *Store) CacheDir() string { return s.dir() }
+
 func (s *Store) dir() string {
 	if s.Dir != "" {
 		return s.Dir
@@ -314,6 +317,86 @@ func (s *Store) Remove(repo string) error {
 	delete(m, repo)
 	if err := os.RemoveAll(filepath.Join(s.dir(), "hub", filepath.FromSlash(repo))); err != nil {
 		return err
+	}
+	return s.writeManifest(m)
+}
+
+// RemovePack deletes a downloaded language pack's files. The detector is
+// shared by every pack, so it goes only with the last pack that uses it.
+// Files compiled into the binary stay; other files installed from the
+// pack repository are untouched.
+func (s *Store) RemovePack(name string) error {
+	p, ok := packs[name]
+	if !ok {
+		return fmt.Errorf("unknown language pack %q", name)
+	}
+	cached := func(r Ref) bool {
+		_, err := os.Stat(s.cachePath(r.Repo, r.Path))
+		return err == nil
+	}
+	drop := map[string]bool{}
+	for _, r := range []Ref{p.rec(), p.dict()} {
+		if cached(r) {
+			drop[r.Path] = true
+		}
+	}
+	if len(drop) == 0 {
+		if _, emb := embedded(p.rec().Repo + "/" + p.rec().Path); emb {
+			return fmt.Errorf("%s is built into this binary", name)
+		}
+		return fmt.Errorf("%s is not downloaded", name)
+	}
+	shared := false
+	for _, o := range packs {
+		if o.Name != name && cached(o.rec()) {
+			shared = true
+		}
+	}
+	if !shared && cached(p.det()) {
+		drop[p.det().Path] = true
+	}
+
+	// Engines built from these files hold their bytes: drop them first.
+	// (Take s.mu before manifestMu, the order Engine → Fetch uses.)
+	s.mu.Lock()
+	s.engines = nil
+	s.mu.Unlock()
+
+	manifestMu.Lock()
+	defer manifestMu.Unlock()
+	for rel := range drop {
+		cp := s.cachePath(packRepo, rel)
+		if err := os.Remove(cp); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		// tidy now-empty directories up to the repo root
+		root := filepath.Join(s.dir(), "hub", filepath.FromSlash(packRepo))
+		for d := filepath.Dir(cp); d != root && strings.HasPrefix(d, root); d = filepath.Dir(d) {
+			if os.Remove(d) != nil {
+				break
+			}
+		}
+	}
+	m := s.readManifest()
+	if in := m[packRepo]; in != nil {
+		files := in.Files[:0]
+		for _, f := range in.Files {
+			if !drop[f.Path] {
+				files = append(files, f)
+			}
+		}
+		in.Files = files
+		checks := in.Models[:0]
+		for _, c := range in.Models {
+			if !drop[c.Path] {
+				checks = append(checks, c)
+			}
+		}
+		in.Models = checks
+		if len(in.Files) == 0 {
+			delete(m, packRepo)
+			os.Remove(filepath.Join(s.dir(), "hub", filepath.FromSlash(packRepo)))
+		}
 	}
 	return s.writeManifest(m)
 }

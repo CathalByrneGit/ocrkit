@@ -57,11 +57,12 @@ Models:
   ocrkit models list                       models to use with -model: packs + installed
   ocrkit models info <model>               load a model and show how it is fed and read
   ocrkit models pull <lang>...             download language packs
+  ocrkit models known                      Hugging Face models checked to read well
   ocrkit models search <query> [-all]      search Hugging Face for ONNX models
   ocrkit models files <owner/repo>         list a repo's files
   ocrkit models install <owner/repo> [-p '*.onnx'] [-rev main]
   ocrkit models check <file.onnx|hf:ref>   goonnx compatibility report
-  ocrkit models rm <owner/repo>
+  ocrkit models rm <lang|owner/repo>      remove a downloaded pack or an installed repo
   ocrkit models vendor <lang> [dir]        copy a pack into models/assets (for -tags embedmodels)
 
 Global flags (before the command): -offline  -models DIR  -threads N
@@ -247,7 +248,7 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
-		fmt.Fprintf(os.Stderr, "\r%s: %d page(s), %d lines in %v\n", f, len(res.Document.Pages), res.Document.LineCount(), time.Since(start).Round(time.Millisecond))
+		fmt.Fprintf(os.Stderr, "\r%s: %s, %d lines in %v\n", f, pages(len(res.Document.Pages)), res.Document.LineCount(), time.Since(start).Round(time.Millisecond))
 		if batch {
 			rec := doc.NewRecord(f, res.Extraction)
 			if *jsonl {
@@ -351,7 +352,17 @@ func runModels(store *models.Store, args []string) error {
 				}
 			}
 		}
-		fmt.Fprintf(tw, "\ncache: %s\n", models.DefaultDir())
+		fmt.Fprintf(tw, "\ncache: %s\n", store.CacheDir())
+	case "known":
+		fmt.Fprintln(tw, "REPO\tKIND\tSIZE\tREAD RIGHT\tNOTE")
+		for _, k := range models.KnownModels {
+			kind := "reads text"
+			if k.Kind == "detector" {
+				kind = "finds lines (-det)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\t%s\n", k.Repo, kind, k.SizeMB, k.Score, k.Note)
+		}
+		fmt.Fprintf(tw, "\nchecked %s.\ninstall: ocrkit models install <repo>\n", models.KnownChecked)
 	case "info":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: ocrkit models info <model>")
@@ -500,7 +511,10 @@ func runModels(store *models.Store, args []string) error {
 		}
 	case "rm", "remove":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: ocrkit models rm <owner/repo>")
+			return fmt.Errorf("usage: ocrkit models rm <lang|owner/repo>")
+		}
+		if _, ok := models.LookupPack(args[1]); ok {
+			return store.RemovePack(args[1])
 		}
 		return store.Remove(args[1])
 	default:
@@ -524,4 +538,12 @@ func sizeOrDash(n int64) string {
 		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
 	}
 	return fmt.Sprintf("%d kB", (n+500)/1000)
+}
+
+// pages: "1 page", "3 pages".
+func pages(n int) string {
+	if n == 1 {
+		return "1 page"
+	}
+	return fmt.Sprintf("%d pages", n)
 }

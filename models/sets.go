@@ -224,10 +224,12 @@ func nearest(p string, files []hub.File, prefer func(string) bool) (hub.File, bo
 
 // nearestConfig prefers <model>.yaml / .json beside the model, then a
 // character file in its directory (vocabs.json, charset.json), then
-// config.json in its directory or the repository root.
+// config.json in its directory or the repository root. YAML comes first:
+// beside a PaddlePaddle 3 export, inference.json is the program graph and
+// inference.yml the config.
 func nearestConfig(p string, files []hub.File) (hub.File, bool) {
 	stem := strings.TrimSuffix(p, path.Ext(p))
-	for _, ext := range []string{".json", ".yaml", ".yml"} {
+	for _, ext := range []string{".yml", ".yaml", ".json"} {
 		for _, f := range files {
 			if f.Path == stem+ext {
 				return f, true

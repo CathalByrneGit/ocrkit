@@ -78,3 +78,18 @@ func TestResolveOverrides(t *testing.T) {
 		t.Error("unknown model: want error")
 	}
 }
+
+// A PaddlePaddle 3 export ships inference.json (the program graph) beside
+// inference.yml (the config with the character list): the YAML is the config.
+func TestNearestConfigPrefersYAML(t *testing.T) {
+	files := []hub.File{{Path: "inference.json"}, {Path: "inference.yml"}, {Path: "inference.onnx"}}
+	f, ok := nearestConfig("inference.onnx", files)
+	if !ok || f.Path != "inference.yml" {
+		t.Errorf("config = %q, want inference.yml", f.Path)
+	}
+	// a lone <model>.json is still used
+	f, ok = nearestConfig("model.onnx", []hub.File{{Path: "model.json"}, {Path: "model.onnx"}})
+	if !ok || f.Path != "model.json" {
+		t.Errorf("config = %q, want model.json", f.Path)
+	}
+}

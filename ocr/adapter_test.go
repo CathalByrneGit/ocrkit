@@ -129,3 +129,21 @@ func TestInvertNorm(t *testing.T) {
 		t.Errorf("pad %v, want paper (0)", f.pad(0))
 	}
 }
+
+// PaddleX exports (PaddlePaddle/PP-OCRv5_*_rec_onnx and later) keep the
+// character list as a YAML block list under PostProcess.character_dict.
+func TestParseConfigPaddleXYAML(t *testing.T) {
+	yml := "Global:\n  model_name: PP-OCRv5_mobile_rec\nPreProcess:\n  transform_ops:\n  - RecResizeImg:\n      image_shape:\n      - 3\n      - 48\n      - 320\n" +
+		"PostProcess:\n  name: CTCLabelDecode\n  character_dict:\n  - 　\n  - a\n  - '#'\n  - ':'\n  - ''''\n  - \"\\\"\"\n  - '-'\n  - ' '\n" +
+		"  use_space_char: true\nOther:\n  - not a character\n"
+	cfg := ParseConfig([]byte(yml))
+	want := []string{"　", "a", "#", ":", "'", `"`, "-", " "}
+	if len(cfg.Vocab) != len(want) {
+		t.Fatalf("vocab = %q, want %q", cfg.Vocab, want)
+	}
+	for i := range want {
+		if cfg.Vocab[i] != want[i] {
+			t.Errorf("vocab[%d] = %q, want %q", i, cfg.Vocab[i], want[i])
+		}
+	}
+}

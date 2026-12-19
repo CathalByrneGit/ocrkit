@@ -3,8 +3,8 @@
 
   // A crop of the page region a value was read from, cut from the preview
   // image with CSS so no extra request is made.
-  interface Props { page: Page; box: Rect; height?: number; maxWidth?: number }
-  let { page, box, height = 26, maxWidth = 260 }: Props = $props();
+  interface Props { page: Page; box: Rect; height?: number; maxWidth?: number; label?: string }
+  let { page, box, height = 26, maxWidth = 260, label = "Where the value was read" }: Props = $props();
 
   const pad = 3;
   const crop = $derived.by(() => {
@@ -18,7 +18,7 @@
 <span
   class="crop"
   role="img"
-  aria-label="Source region on the page"
+  aria-label={label}
   style:width="{crop.w}px"
   style:height="{crop.h}px"
   style:background-image="url({page.preview})"
@@ -29,6 +29,6 @@
 <style>
   .crop {
     display: block; margin-top: 4px; background-repeat: no-repeat; border-radius: var(--radius-sm);
-    outline: 1px solid var(--border-muted); background-color: #fff;
+    outline: 1px solid var(--border-muted); background-color: #fff; opacity: .9;
   }
 </style>

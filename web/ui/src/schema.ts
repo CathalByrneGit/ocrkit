@@ -296,3 +296,26 @@ function reportedOffset(text: string, msg: string): number | null {
   for (let i = 0; i < +lc[1] - 1 && i < lines.length; i++) off += lines[i].length + 1;
   return off + +lc[2] - 1;
 }
+
+/** Dotted paths in schema order, as flattenObjects names them: objects
+ *  open into their fields, tables and lists stay whole. */
+export function schemaPaths(nodes: FieldNode[], prefix = ""): string[] {
+  const out: string[] = [];
+  for (const n of nodes) {
+    const name = n.name.trim();
+    if (!name) continue;
+    const p = prefix ? `${prefix}.${name}` : name;
+    if (n.type === "object") out.push(...schemaPaths(n.children, p));
+    else out.push(p);
+  }
+  return out;
+}
+
+/** A value counts as found when it holds something: not null, not an empty
+ *  string, not an empty list. */
+export function hasValue(v: unknown): boolean {
+  if (v === null || v === undefined) return false;
+  if (typeof v === "string") return v.trim() !== "";
+  if (Array.isArray(v)) return v.length > 0;
+  return true;
+}

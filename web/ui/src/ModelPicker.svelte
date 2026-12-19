@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Chip, Disclosure, SelectDropdown } from "@kenn-io/kit-ui";
-  import type { Choice, ModelInfo, ModelSet, ModelsResponse } from "./api";
+  import { Disclosure, SelectDropdown } from "@kenn-io/kit-ui";
+  import type { Choice, ModelSet, ModelsResponse } from "./api";
   import { mb } from "./api";
 
   interface Props {
@@ -9,9 +9,8 @@
     det: string;
     rec: string;
     dict: string;
-    info?: ModelInfo | null;
   }
-  let { models, model = $bindable(), det = $bindable(), rec = $bindable(), dict = $bindable(), info = null }: Props = $props();
+  let { models, model = $bindable(), det = $bindable(), rec = $bindable(), dict = $bindable(), }: Props = $props();
 
   const sets = $derived(models?.sets ?? []);
   const current = $derived(sets.find((s) => s.id === model));
@@ -22,14 +21,15 @@
   });
 
   const tail = (ref: string, n = 2) => ref.replace(/^hf:/, "").split("/").slice(-n).join("/");
+  // Short labels: the menu is as narrow as the rail. Downloaded state is the dot.
   function label(s: ModelSet): string {
-    if (s.kind === "pack") return s.ready ? `${s.name} · ${s.covers}` : `${s.name} · ${s.covers} — downloads ${mb(s.size)}`;
-    return `${s.name} · ${mb(s.size)}${s.compatible ? "" : " · unsupported"}`;
+    if (s.kind === "pack") return s.ready ? `${s.name} · ${s.covers}` : `${s.name} (${mb(s.size)} download) · ${s.covers}`;
+    return `${s.name.split("/").pop()} · Hugging Face${s.compatible ? "" : ", unsupported"}`;
   }
   const options = $derived(
     sets.map((s) => ({
       value: s.id,
-      label: (s.kind === "pack" ? "Language pack: " : "Installed: ") + label(s),
+      label: label(s),
       triggerLabel: s.kind === "pack" ? s.name : s.name.split("/").pop()!,
       disabled: !s.compatible,
       indicator: !s.compatible
@@ -37,7 +37,7 @@
         : s.problems?.length
           ? { tone: "warning" as const, title: s.problems.join("; ") }
           : s.ready
-            ? { tone: "success" as const, title: "ready" }
+            ? { tone: "success" as const, title: "downloaded" }
             : undefined,
     })),
   );
@@ -66,7 +66,7 @@
     <span class="spacer"></span>
     {#if current?.url}<a class="muted link" href={current.url} target="_blank" rel="noreferrer">{current.repo}</a>{/if}
   </div>
-  <SelectDropdown value={model} {options} onchange={(v) => (model = v)} title="OCR model: a language pack, or a model installed from Hugging Face" />
+  <SelectDropdown class="full" value={model} {options} onchange={(v) => (model = v)} title="OCR model: a language pack, or a model installed from Hugging Face" />
   {#if current && current.kind !== "pack"}
     <p class="muted hint">
       {current.det_note}{current.dict ? ` · characters from ${tail(current.dict, 1)}` : current.config ? ` · characters from ${tail(current.config, 1)}` : " · characters from the model's metadata"}.
@@ -88,15 +88,6 @@
     <p class="muted hint">Swap one part, e.g. a different detector, or the character list for a model that ships without one.</p>
   </Disclosure>
 
-  {#if info}
-    <div class="used" title="How the last run fed and read the recogniser">
-      <Chip size="xs" tone="muted" uppercase={false}>{info.rec.input}</Chip>
-      <Chip size="xs" tone="muted" uppercase={false}>{info.rec.output}</Chip>
-      <Chip size="xs" tone="muted" uppercase={false}>{info.rec.chars} chars · {info.rec.vocab}</Chip>
-      <Chip size="xs" tone="muted" uppercase={false}>{info.rec.norm} · {info.rec.color}{info.rec.words ? " · word by word" : ""}</Chip>
-      {#if info.rec.calibrated}<Chip size="xs" tone="info" uppercase={false} title="chosen by reading rendered test words">calibrated {info.rec.calibrated.replace(/ \(.*/, "")}</Chip>{/if}
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -107,5 +98,5 @@
   .slots :global(.kit-select-dropdown) { min-width: 0; }
   .hint { font-size: var(--font-size-xs); margin: 0; }
   .warn { color: var(--accent-amber); }
-  .used { display: flex; flex-wrap: wrap; gap: 4px; }
+  .stack > :global(.full) { width: 100%; --kit-select-dropdown-max-width: 100%; }
 </style>
