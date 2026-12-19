@@ -44,6 +44,22 @@
     }
   }
 
+  let dropping = $state<string | null>(null);
+  async function dropPack(lang: string) {
+    const shared = (models?.packs ?? []).filter((p) => p.Status === "cache").length === 1 ? " and the text detector all packs share" : "";
+    if (!confirm(`Remove the ${lang} pack${shared} from this computer? It downloads again the next time you use it.`)) return;
+    dropping = lang;
+    error = "";
+    try {
+      await api(`/api/models/pack?lang=${encodeURIComponent(lang)}`, { method: "DELETE" });
+      onchange();
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      dropping = null;
+    }
+  }
+
   async function remove(repo: string) {
     const packs = repo === packRepo ? "\n\nThis repository also holds the downloaded language packs, so they go too; they download again when next used." : "";
     if (!confirm(`Remove ${repo} and its files from this computer?${packs}`)) return;
@@ -66,7 +82,7 @@
 <div class="grid">
   <Card level="raised" title="Language packs" meta="PaddleOCR detection + recognition">
     {#if error}<Notice tone="error" variant="inline" message={error} />{/if}
-    <p class="muted lead">Each pack reads a family of scripts. A pack downloads the first time you run it, or ahead of time from here.</p>
+    <p class="muted lead">Each pack reads a family of scripts. A pack downloads the first time you run it, or ahead of time from here, and can be removed again.</p>
     <Table scroll="page">
       {#snippet header()}
         <TableHeaderCell label="Pack" /><TableHeaderCell label="Scripts" fill /><TableHeaderCell label="Size" numeric class="size-col" /><TableHeaderCell label="" />
@@ -82,7 +98,11 @@
           </td>
           <td class="act"><span class="acts">
             <span class="slot">
-              {#if !p.Status}
+              {#if p.Status === "cache"}
+                <IconButton size="sm" tone="danger" ariaLabel="Remove the downloaded {p.Name} pack" disabled={dropping !== null} onclick={() => dropPack(p.Name)}>
+                  {#if dropping === p.Name}<span class="spin" aria-hidden="true"></span>{:else}<Trash2 size={14} />{/if}
+                </IconButton>
+              {:else if !p.Status}
                 <IconButton size="sm" ariaLabel="Download {p.Name} now ({p.SizeMB.toFixed(0)} MB)" disabled={pulling !== null && pulling !== p.Name} onclick={() => pull(p.Name)}>
                   {#if pulling === p.Name}<span class="spin" aria-hidden="true"></span>{:else}<Download size={14} />{/if}
                 </IconButton>
@@ -173,8 +193,8 @@
 <style>
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: var(--space-4); align-items: start; }
   .name { white-space: nowrap; }
-  .narrow { display: none; margin-left: 4px; vertical-align: -2px; }
-  @media (max-width: 560px) { :global(.size-col) { display: none; } .narrow { display: inline-flex; } }
+  .here.narrow { display: none; margin-left: 4px; vertical-align: -2px; }
+  @media (max-width: 560px) { :global(.size-col) { display: none; } .here.narrow { display: inline-flex; } }
   .lead { margin: 0 0 var(--space-3); font-size: var(--font-size-sm); }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .act { white-space: nowrap; text-align: right; }

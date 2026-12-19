@@ -156,7 +156,7 @@ func (m *model) footer() string {
 	case scrDocs:
 		act = []helplayout.HelpItem{k("o", "open"), k("[ ]", "format"), k("v", "csv kind"), k("r", "raw"), k("s", "save"), k("y", "copy"), k("S", "schema"), k("R", "re-run"), k("x", "remove")}
 	case scrModels:
-		act = []helplayout.HelpItem{k("enter", "use (downloads a pack first)")}
+		act = []helplayout.HelpItem{k("enter", "use (downloads a pack first)"), k("x", "remove pack")}
 	case scrHub:
 		act = []helplayout.HelpItem{k("/", "search"), k("i", "install")}
 	}

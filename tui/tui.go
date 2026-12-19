@@ -513,6 +513,22 @@ func (m *model) keyModels(key string) (tea.Model, tea.Cmd) {
 		m.modelSel = max(0, m.modelSel-1)
 	case "down", "j":
 		m.modelSel = min(len(m.sets)-1, m.modelSel+1)
+	case "x", "delete":
+		if m.modelSel >= len(m.sets) || m.busy != "" {
+			return m, nil
+		}
+		st := m.sets[m.modelSel]
+		if st.Kind != "pack" || !st.Ready {
+			m.status = "x removes a downloaded language pack; installed repos: ocrkit models rm <owner/repo>"
+			return m, nil
+		}
+		if err := m.store.RemovePack(st.ID); err != nil {
+			m.errMsg = err.Error()
+			return m, nil
+		}
+		m.sets = m.store.Sets()
+		m.status = st.Name + " removed; it downloads again when next used"
+		return m, nil
 	case "enter", "u", "d":
 		if m.modelSel >= len(m.sets) {
 			return m, nil

@@ -43,6 +43,7 @@ func Handler(store *models.Store, version string) http.Handler {
 	mux.HandleFunc("POST /api/process", s.process)
 	mux.HandleFunc("GET /api/models", s.listModels)
 	mux.HandleFunc("POST /api/models/pull", s.pull)
+	mux.HandleFunc("DELETE /api/models/pack", s.removePack)
 	mux.HandleFunc("GET /api/hub/search", s.search)
 	mux.HandleFunc("GET /api/hub/files", s.files)
 	mux.HandleFunc("POST /api/hub/install", s.install)
@@ -198,6 +199,21 @@ func (s *server) pull(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]string{"status": "ok"})
+}
+
+func (s *server) removePack(w http.ResponseWriter, r *http.Request) {
+	lang := r.URL.Query().Get("lang")
+	if _, ok := models.LookupPack(lang); !ok {
+		fail(w, 404, fmt.Errorf("unknown pack %q", lang))
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.store.RemovePack(lang); err != nil {
+		fail(w, 409, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "removed"})
 }
 
 func (s *server) search(w http.ResponseWriter, r *http.Request) {

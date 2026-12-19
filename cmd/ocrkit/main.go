@@ -61,7 +61,7 @@ Models:
   ocrkit models files <owner/repo>         list a repo's files
   ocrkit models install <owner/repo> [-p '*.onnx'] [-rev main]
   ocrkit models check <file.onnx|hf:ref>   goonnx compatibility report
-  ocrkit models rm <owner/repo>
+  ocrkit models rm <lang|owner/repo>      remove a downloaded pack or an installed repo
   ocrkit models vendor <lang> [dir]        copy a pack into models/assets (for -tags embedmodels)
 
 Global flags (before the command): -offline  -models DIR  -threads N
@@ -500,7 +500,10 @@ func runModels(store *models.Store, args []string) error {
 		}
 	case "rm", "remove":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: ocrkit models rm <owner/repo>")
+			return fmt.Errorf("usage: ocrkit models rm <lang|owner/repo>")
+		}
+		if _, ok := models.LookupPack(args[1]); ok {
+			return store.RemovePack(args[1])
 		}
 		return store.Remove(args[1])
 	default:
