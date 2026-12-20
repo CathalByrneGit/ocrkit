@@ -12,9 +12,10 @@
   }
   let { settings = $bindable(), defaults, presets, mdy = $bindable(), open = $bindable(false), choices = {} }: Props = $props();
 
-  const presetOf = (name: string): Settings => ({ ...defaults, ...(presets[name] ?? {}) });
+  // The table layout is its own choice: presets keep it and ignore it.
+  const presetOf = (name: string): Settings => ({ ...defaults, ...(presets[name] ?? {}), layout: settings.layout });
   const same = (a: Settings, b: Settings) =>
-    [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => (a[k as keyof Settings] || undefined) === (b[k as keyof Settings] || undefined));
+    [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "layout").every((k) => (a[k as keyof Settings] || undefined) === (b[k as keyof Settings] || undefined));
   const preset = $derived(["fast", "balanced", "accurate"].find((p) => same(settings, presetOf(p))) ?? "custom");
   type Pick = { key: keyof Settings; label: string; help: string };
   const modelInput: Pick[] = [
@@ -27,7 +28,8 @@
     { key: "det_color", label: "Detector colour", help: "Channel order for the text detector." },
   ];
   const changedInput = $derived(modelInput.filter((p) => settings[p.key]).length);
-  const changed = $derived((Object.keys(defaults) as (keyof Settings)[]).filter((k) => settings[k] !== defaults[k]).length + changedInput);
+  const changed = $derived((Object.keys(defaults) as (keyof Settings)[]).filter((k) => settings[k] !== defaults[k]).length + changedInput + (settings.layout ? 1 : 0));
+  const tablesHelp = "Pleias rebuilds tables with a structure model: better on wrapped cells and spanning headers, a little slower. Install PleIAs/Pleias-OCR (rel2.onnx and rel2_gemb.npy) first.";
   function pick(key: keyof Settings, v: string) {
     const next = { ...settings } as Record<string, unknown>;
     if (v === "auto") delete next[key];
@@ -85,6 +87,15 @@
         {/each}
       </div>
     {/each}
+
+    <h4 class="group">Tables</h4>
+    <label class="knob" title={tablesHelp}>
+      <span class="name">Find tables with{#if settings.layout}<span class="dot" aria-label="changed"></span>{/if}</span>
+      <SelectDropdown value={settings.layout || "builtin"} title={tablesHelp}
+        options={[{ value: "builtin", label: "Built-in layout" }, { value: "pleias", label: "Pleias model" }]}
+        onchange={(v) => pick("layout", v === "builtin" ? "auto" : v)} />
+      <span class="help">{tablesHelp}</span>
+    </label>
 
     <Disclosure title="Model input" open={changedInput > 0}>
       {#snippet meta()}<span class="muted meta">{changedInput ? `${changedInput} overridden` : "auto"}</span>{/snippet}

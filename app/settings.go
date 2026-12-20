@@ -35,7 +35,14 @@ type Settings struct {
 	Blank     string `json:"blank,omitempty"`      // auto, first, last: CTC blank class
 	DetNorm   string `json:"det_norm,omitempty"`   // auto, paddle, imagenet, unit, raw
 	DetColor  string `json:"det_color,omitempty"`  // auto, rgb, bgr
+
+	// Layout picks how tables are found: "" for the built-in layout, or
+	// "pleias" for Pleias-OCR's table structure model.
+	Layout string `json:"layout,omitempty"`
 }
+
+// LayoutChoices lists the allowed values of Layout ("builtin" means "").
+var LayoutChoices = []string{"builtin", "pleias"}
 
 // AdapterChoices lists the allowed values of the model-input settings.
 var AdapterChoices = map[string][]string{
@@ -91,6 +98,9 @@ func (s *Settings) withDefaults() Settings {
 		if !slices.Contains(AdapterChoices[k], *v) || *v == "auto" {
 			*v = ""
 		}
+	}
+	if out.Layout != "pleias" {
+		out.Layout = ""
 	}
 	out.MaxSide = min(max(out.MaxSide, 320), 4096)
 	out.DPI = min(max(out.DPI, 72), 600)

@@ -28,6 +28,8 @@ export interface Settings {
   blank?: string;
   det_norm?: string;
   det_color?: string;
+  // tables: absent = built-in layout, "pleias" = Pleias-OCR's structure model
+  layout?: string;
 }
 
 export interface FieldSource {
@@ -106,7 +108,7 @@ export interface ModelInfo {
     words: boolean; softmax: boolean; resize: string; calibrated?: string;
   };
 }
-export interface KnownModel { repo: string; kind: "recognizer" | "detector"; size_mb: number; score: string; note?: string }
+export interface KnownModel { repo: string; kind: "recognizer" | "detector" | "layout"; size_mb: number; score: string; note?: string; patterns?: string[] }
 export interface ModelsResponse {
   packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; sets: ModelSet[] | null; dir: string;
   known: KnownModel[] | null; known_checked: string;

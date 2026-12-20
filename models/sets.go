@@ -117,6 +117,8 @@ func installedSets(in *Installed) []Set {
 	var recs, dets, dicts, configs []hub.File
 	for _, f := range in.Files {
 		switch {
+		case isTableFile(in.Repo, f.Path):
+			continue // finds tables, reads no text
 		case strings.HasSuffix(f.Path, ".onnx"):
 			switch modelRole(f.Path, checks[f.Path]) {
 			case "rec":
