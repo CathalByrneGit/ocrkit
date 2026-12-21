@@ -154,3 +154,11 @@ func TestTableModelOfflineError(t *testing.T) {
 		t.Errorf("message: %v", ErrNoTableModel)
 	}
 }
+
+func TestInstalledSetsSkipsTableModel(t *testing.T) {
+	in := &Installed{Repo: PleiasRepo, Files: []hub.File{{Path: "onnx/rel2.onnx", Size: 13e6}, {Path: "onnx/rel2_gemb.npy"}, {Path: "onnx/vocabs.json"}},
+		Models: []ModelCheck{{Path: "onnx/rel2.onnx", Compatible: true, Outputs: []string{"cls[N,T,25]"}}}}
+	if sets := installedSets(in); len(sets) != 0 {
+		t.Fatalf("table model offered as a reader: %+v", sets)
+	}
+}

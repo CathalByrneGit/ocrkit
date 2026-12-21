@@ -36,15 +36,14 @@ Documents:
   ocrkit schema  <sample>      suggest an extraction schema from a sample document
       batch: ocrkit extract -schema s.json -jsonl -o out.jsonl docs/*.pdf
              ocrkit csv -what records -schema s.json -o out.csv docs/*.pdf  (one row per document)
-      -model english           a language pack or an installed model (see: ocrkit models list)
+      -model english           a model from ocrkit models list (default english)
       -o path                  output file, or directory when several inputs
       -schema file.json        fields to extract (extract command)
       -mdy                     parse ambiguous dates as month/day (default day/month)
       -det/-rec/-dict ref      override one part of the model: local path or hf:owner/repo/path
       -norm -color -resize -words -blank   override how the recogniser is fed (default auto)
       -dpi 200                 PDF rasterisation resolution (needs pdftoppm or mutool)
-      -layout pleias           rebuild tables with Pleias-OCR's structure model
-                               (install: ocrkit models install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy)
+      -layout pleias           rebuild tables with Pleias-OCR's structure model (16 MB, downloads on first use)
       -preset fast|balanced|accurate   speed/accuracy trade-off
       -max-side 960 -box-thresh 0.6 -unclip 1.8 -min-conf 0.5   detector/recogniser tuning
       -review-below 0.8        flag extracted fields below this confidence
@@ -56,15 +55,14 @@ Apps:
                                suggest_schema, list_models) for agents and assistants
 
 Models:
-  ocrkit models list                       models to use with -model: packs + installed
-  ocrkit models info <model>               load a model and show how it is fed and read
-  ocrkit models pull <lang>...             download language packs
-  ocrkit models known                      Hugging Face models checked to read well
-  ocrkit models search <query> [-all]      search Hugging Face for ONNX models
+  ocrkit models list                       reviewed models, then other installed models
+  ocrkit models pull <model>...            download models (they also download on first use)
+  ocrkit models rm <model|owner/repo>      remove a downloaded model or an installed repo
+  ocrkit models info <model>               load a model and show its parts and how it is fed
+  ocrkit models search <query> [-all]      search Hugging Face for ONNX models (not reviewed)
   ocrkit models files <owner/repo>         list a repo's files
   ocrkit models install <owner/repo> [-p '*.onnx'] [-rev main]
   ocrkit models check <file.onnx|hf:ref>   goonnx compatibility report
-  ocrkit models rm <lang|owner/repo>      remove a downloaded pack or an installed repo
   ocrkit models vendor <lang> [dir]        copy a pack into models/assets (for -tags embedmodels)
 
 Global flags (before the command): -offline  -models DIR  -threads N
@@ -146,7 +144,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) []string {
 func runDocs(store *models.Store, cmd string, args []string) error {
 	var c common
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	fs.StringVar(&c.model, "model", "", "model: a language pack or an installed model (see: ocrkit models list)")
+	fs.StringVar(&c.model, "model", "", "model: see ocrkit models list (default english)")
 	fs.StringVar(&c.lang, "lang", "", "language pack (same as -model)")
 	fs.StringVar(&c.out, "o", "", "output file or directory")
 	fs.StringVar(&c.schema, "schema", "", "extraction schema (JSON)")
@@ -321,23 +319,30 @@ func runModels(store *models.Store, args []string) error {
 	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	defer tw.Flush()
 	switch args[0] {
+	case "known":
+		fmt.Fprintln(os.Stderr, "'models known' is now 'models list'")
+		fallthrough
 	case "list", "ls":
-		fmt.Fprintln(tw, "LANGUAGE PACK\tSTATUS\tSIZE\tCOVERS")
-		for _, p := range models.Packs() {
+		fmt.Fprintln(tw, "MODEL (-model)\tNAME\tLANGUAGES\tSIZE\tREAD RIGHT\tSTATUS")
+		for _, e := range models.Catalogue() {
 			st := "not downloaded"
-			if ok, where := store.PackStatus(p.Name); ok {
-				st = where
+			if ok, where := store.ModelReady(e.ID); ok {
+				st = map[string]string{"cache": "downloaded", "embedded": "built in"}[where]
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\n", p.Name, st, p.SizeMB(), p.Covers)
+			score := e.Score
+			if strings.HasPrefix(score, "not scored") {
+				score = "-"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.ID, e.Name(), e.Languages, sizeOrDash(e.Size()), score, st)
 		}
 		var inst []models.Set
 		for _, st := range store.Sets() {
-			if st.Kind != "pack" {
+			if st.Kind != "catalogue" {
 				inst = append(inst, st)
 			}
 		}
 		if len(inst) > 0 {
-			fmt.Fprintln(tw, "\nINSTALLED MODEL (-model)\tSTATUS\tSIZE\tDETECTOR · CHARACTERS")
+			fmt.Fprintln(tw, "\nOTHER MODELS (not reviewed)\tSTATUS\tSIZE\tDETECTOR · CHARACTERS")
 			for _, st := range inst {
 				status := "ready"
 				if !st.Compatible {
@@ -355,24 +360,7 @@ func runModels(store *models.Store, args []string) error {
 				}
 			}
 		}
-		fmt.Fprintf(tw, "\ncache: %s\n", store.CacheDir())
-	case "known":
-		fmt.Fprintln(tw, "REPO\tKIND\tSIZE\tREAD RIGHT\tNOTE")
-		for _, k := range models.KnownModels {
-			kind, score := "reads text", k.Score
-			switch k.Kind {
-			case "detector":
-				kind = "finds lines (-det)"
-			case "layout":
-				kind, score = "finds tables (-layout pleias)", "-"
-			}
-			note := k.Note
-			if len(k.Patterns) > 0 {
-				note += "; install with -p '" + strings.Join(k.Patterns, "' -p '") + "'"
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%.0f MB\t%s\t%s\n", k.Repo, kind, k.SizeMB, score, note)
-		}
-		fmt.Fprintf(tw, "\nchecked %s.\ninstall: ocrkit models install <repo>\n", models.KnownChecked)
+		fmt.Fprintf(tw, "\nreviewed: runs fully in ocrkit; READ RIGHT is strings read right on two test invoices (see README)\ncache: %s\n", store.CacheDir())
 	case "info":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: ocrkit models info <model>")
@@ -403,21 +391,19 @@ func runModels(store *models.Store, args []string) error {
 			fmt.Fprintf(tw, "calibrated\t%s\n", info.Rec.Calibrated)
 		}
 	case "pull":
-		langs := args[1:]
-		if len(langs) == 0 {
-			langs = []string{"english"}
+		ids := args[1:]
+		if len(ids) == 0 {
+			ids = []string{"english"}
 		}
-		for _, l := range langs {
-			p, ok := models.LookupPack(l)
-			if !ok {
-				return fmt.Errorf("unknown language pack %q", l)
+		for _, id := range ids {
+			if err := store.PullModel(id); err != nil {
+				return err
 			}
-			for _, r := range p.Files() {
-				if _, err := store.Fetch(r); err != nil {
-					return err
-				}
+			name := id
+			if e, ok := models.LookupEntry(id); ok {
+				name = e.Name()
 			}
-			fmt.Printf("%s: ready\n", l)
+			fmt.Printf("%s: ready\n", name)
 		}
 	case "search":
 		fs := flag.NewFlagSet("search", flag.ExitOnError)
@@ -466,6 +452,7 @@ func runModels(store *models.Store, args []string) error {
 			fmt.Printf("  %s: %s\n    in: %s\n    out: %s\n", m.Path, status, strings.Join(m.Inputs, " "), strings.Join(m.Outputs, " "))
 			fmt.Printf("    ref: hf:%s/%s\n", in.Repo, m.Path)
 		}
+		fmt.Println("not reviewed: results may vary; reviewed models: ocrkit models list")
 	case "check":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: ocrkit models check <file|hf:ref>")
@@ -521,10 +508,10 @@ func runModels(store *models.Store, args []string) error {
 		}
 	case "rm", "remove":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: ocrkit models rm <lang|owner/repo>")
+			return fmt.Errorf("usage: ocrkit models rm <model|owner/repo>")
 		}
-		if _, ok := models.LookupPack(args[1]); ok {
-			return store.RemovePack(args[1])
+		if _, ok := models.LookupEntry(args[1]); ok {
+			return store.RemoveModel(args[1])
 		}
 		return store.Remove(args[1])
 	default:

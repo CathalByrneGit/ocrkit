@@ -1,6 +1,9 @@
 package models
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // Entry is a reviewed model: it runs fully in ocrkit, in pure Go, and was
 // checked to read well on the review pages (see review_test.go). To the
@@ -64,11 +67,7 @@ func init() {
 	initPacks()
 	// PaddleOCR v3: the language packs, english first.
 	ps := Packs()
-	for i, p := range ps {
-		if p.Name == "english" {
-			ps[0], ps[i] = ps[i], ps[0]
-		}
-	}
+	sort.SliceStable(ps, func(i, j int) bool { return ps[i].Name == "english" && ps[j].Name != "english" })
 	for _, p := range ps {
 		v := variantNames[p.Name]
 		if v == "" {
