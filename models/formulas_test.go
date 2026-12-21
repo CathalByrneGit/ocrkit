@@ -165,7 +165,7 @@ func TestUseSnapshotOffersReviewedOnly(t *testing.T) {
 // The built-in snapshot is valid, and every file ocrkit runs is pinned
 // with its size and hash.
 func TestBuiltinSnapshot(t *testing.T) {
-	if !strings.HasPrefix(CatalogueSource(), "built in (") {
+	if !strings.HasPrefix(CatalogueSource(), "built in, ocr-formulas ") {
 		t.Fatalf("source %q", CatalogueSource())
 	}
 	for _, e := range Catalogue() {

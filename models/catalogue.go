@@ -115,7 +115,7 @@ func init() {
 		panic(err)
 	}
 	src, _ := fs.ReadFile(sub, "SOURCE")
-	s, err := ReadSnapshot(sub, "built in ("+strings.Fields(string(src) + " unknown")[0]+")")
+	s, err := ReadSnapshot(sub, "built in, ocr-formulas "+short(strings.Fields(string(src) + " unknown")[0]))
 	if err == nil {
 		err = UseSnapshot(s)
 	}

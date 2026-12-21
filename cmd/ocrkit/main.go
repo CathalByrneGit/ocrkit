@@ -36,16 +36,17 @@ Documents:
   ocrkit schema  <sample>      suggest an extraction schema from a sample document
       batch: ocrkit extract -schema s.json -jsonl -o out.jsonl docs/*.pdf
              ocrkit csv -what records -schema s.json -o out.csv docs/*.pdf  (one row per document)
-      -model english           a model from ocrkit models list (default english)
+      -model ppocr-v3-english  a model from ocrkit models list (the default; "english" also works)
       -o path                  output file, or directory when several inputs
       -schema file.json        fields to extract (extract command)
       -mdy                     parse ambiguous dates as month/day (default day/month)
       -det/-rec/-dict ref      override one part of the model: local path or hf:owner/repo/path
       -norm -color -resize -words -blank   override how the recogniser is fed (default auto)
-      -dpi 200                 PDF rasterisation resolution (needs pdftoppm or mutool)
+      -dpi 150                 PDF rasterisation resolution (needs pdftoppm or mutool)
       -layout pleias           rebuild tables with Pleias-OCR's structure model (16 MB, downloads on first use)
       -preset fast|balanced|accurate   speed/accuracy trade-off
-      -max-side 960 -box-thresh 0.6 -unclip 1.8 -min-conf 0.5   detector/recogniser tuning
+      -max-side 1280 -box-thresh 0.5 -unclip 1.5 -min-conf 0   detector/recogniser tuning
+                               (reviewed models' defaults; see ocrkit text -h)
       -review-below 0.8        flag extracted fields below this confidence
 
 Apps:
@@ -56,6 +57,7 @@ Apps:
 
 Models:
   ocrkit models list                       reviewed models, then other installed models
+  ocrkit models update [ref]               fetch the model list from ocr-formulas (default main)
   ocrkit models pull <model>...            download models (they also download on first use)
   ocrkit models rm <model|owner/repo>      remove a downloaded model (or pleias-tables) or an installed repo
   ocrkit models info <model>               load a model and show its parts and how it is fed
@@ -82,6 +84,9 @@ func main() {
 	flag.Parse()
 	onnx.SetThreads(*threads)
 	store := &models.Store{Dir: *modelDir, Offline: *offline, Log: os.Stderr}
+	if err := store.LoadCatalogue(); err != nil {
+		fmt.Fprintln(os.Stderr, "ocrkit: using the built-in model list:", err)
+	}
 	args := flag.Args()
 	if len(args) == 0 {
 		flag.Usage()
@@ -152,15 +157,15 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 	fs.StringVar(&c.rec, "rec", "", "recognition model ref")
 	fs.StringVar(&c.dict, "dict", "", "recognition dictionary ref")
 	fs.BoolVar(&c.mdy, "mdy", false, "month/day/year dates")
-	fs.IntVar(&c.dpi, "dpi", 200, "PDF render DPI")
+	fs.IntVar(&c.dpi, "dpi", 0, "PDF render DPI (default: the model's, 200 or 150)")
 	what := fs.String("what", "tables", "csv: tables|lines|kv|entities|fields|records")
 	preset := fs.String("preset", "", "settings preset: fast|balanced|accurate")
 	var st app.Settings
-	fs.IntVar(&st.MaxSide, "max-side", 0, "detector input size (default 960; raise for small text)")
-	fs.Float64Var(&st.BoxThresh, "box-thresh", 0, "minimum detection box score (default 0.6)")
-	fs.Float64Var(&st.UnclipRatio, "unclip", 0, "box expansion ratio (default 1.8)")
-	fs.Float64Var(&st.MinConfidence, "min-conf", 0, "drop lines below this recognition confidence (default 0.5)")
-	fs.Float64Var(&st.ReviewBelow, "review-below", 0, "flag extracted fields below this confidence (default 0.8)")
+	fs.IntVar(&st.MaxSide, "max-side", 0, "detector input size (default 960, or 1280 for paddle-page-v1 models; raise for small text)")
+	fs.Float64Var(&st.BoxThresh, "box-thresh", 0, "minimum detection box score (default 0.6, or 0.5)")
+	fs.Float64Var(&st.UnclipRatio, "unclip", 0, "box expansion ratio (default 1.8, or 1.5)")
+	fs.Float64Var(&st.MinConfidence, "min-conf", 0, "drop lines below this recognition confidence (default 0.5, or keep all)")
+	fs.Float64Var(&st.ReviewBelow, "review-below", 0, "flag extracted fields below this confidence (default 0.8, or the model's threshold)")
 	fs.StringVar(&st.RecNorm, "norm", "", "recogniser input scaling: auto|paddle|imagenet|unit|raw")
 	fs.StringVar(&st.RecColor, "color", "", "recogniser channel order: auto|rgb|bgr|gray")
 	fs.StringVar(&st.RecResize, "resize", "", "fixed-width recognisers: auto|pad|stretch")
@@ -173,7 +178,6 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("no input files")
 	}
-	doc.PDFDPI = c.dpi
 	if *preset != "" {
 		p, ok := app.Presets[*preset]
 		if !ok {
@@ -193,7 +197,7 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 				*kv.dst = *kv.src
 			}
 		}
-		if p.DPI != 0 && !flagSet(fs, "dpi") {
+		if p.DPI != 0 && c.dpi == 0 {
 			c.dpi = p.DPI
 		}
 	}
@@ -306,12 +310,6 @@ func runDocs(store *models.Store, cmd string, args []string) error {
 	return nil
 }
 
-func flagSet(fs *flag.FlagSet, name string) bool {
-	set := false
-	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
-	return set
-}
-
 func runModels(store *models.Store, args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
@@ -363,7 +361,17 @@ func runModels(store *models.Store, args []string) error {
 		if ok, _ := store.ModelReady(models.TablesID); ok {
 			fmt.Fprintf(tw, "\ntables: Pleias tables (-layout pleias) downloaded, 16 MB; remove with ocrkit models rm %s\n", models.TablesID)
 		}
-		fmt.Fprintf(tw, "\nreviewed: runs fully in ocrkit; READ RIGHT is strings read right on two test invoices (see README)\ncache: %s\n", store.CacheDir())
+		fmt.Fprintf(tw, "\nreviewed: runs fully in ocrkit; READ RIGHT is strings read right on two test invoices (see README)\nmodel list: %s (ocrkit models update fetches the latest)\ncache: %s\n", models.CatalogueSource(), store.CacheDir())
+	case "update":
+		ref := ""
+		if len(args) > 1 {
+			ref = args[1]
+		}
+		sha, err := store.UpdateCatalogue(ref)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(tw, "model list updated to ocr-formulas %s: %d models offered\n", sha[:12], len(models.Catalogue()))
 	case "info":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: ocrkit models info <model>")

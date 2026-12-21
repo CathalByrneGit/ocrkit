@@ -67,8 +67,51 @@ var Presets = map[string]Settings{
 	"accurate": {MaxSide: 1600, BoxThresh: 0.5, UnclipRatio: 2.0, MinConfidence: 0.4, DPI: 300},
 }
 
-func (s *Settings) withDefaults() Settings {
+// PipelineDefaults returns the values used when a field is zero for a
+// model run by an ocr-formulas pipeline ("" for ocrkit's own). review is
+// the formula's default preset threshold (0: keep ReviewBelow's default).
+func PipelineDefaults(pipeline string, review float64) Settings {
 	d := DefaultSettings()
+	if pipeline == ocr.PaddlePageV1 {
+		v := ocr.PageV1Defaults
+		d.MaxSide, d.Thresh, d.BoxThresh, d.UnclipRatio = v.MaxSide, v.Thresh, v.BoxThresh, v.Pad
+		d.MinConfidence = 0 // the pipeline keeps every line; review flags the doubtful
+		d.DPI = 150
+		if review > 0 {
+			d.ReviewBelow = review
+		}
+	}
+	return d
+}
+
+func (s *Settings) withDefaults() Settings { return s.withDefaultsFrom(DefaultSettings()) }
+
+// forModel fills in a model's defaults (from PipelineDefaults). A field
+// left at ocrkit's generic default also takes the model's, since the web UI
+// and TUI send every field filled in from DefaultSettings.
+func (s *Settings) forModel(d Settings) Settings {
+	if s == nil {
+		return s.withDefaultsFrom(d)
+	}
+	g, out := DefaultSettings(), *s
+	for _, f := range []struct{ v, g *float64 }{
+		{&out.Thresh, &g.Thresh}, {&out.BoxThresh, &g.BoxThresh}, {&out.UnclipRatio, &g.UnclipRatio},
+		{&out.MinConfidence, &g.MinConfidence}, {&out.ReviewBelow, &g.ReviewBelow},
+	} {
+		if *f.v == *f.g {
+			*f.v = 0
+		}
+	}
+	if out.MaxSide == g.MaxSide {
+		out.MaxSide = 0
+	}
+	if out.DPI == g.DPI {
+		out.DPI = 0
+	}
+	return out.withDefaultsFrom(d)
+}
+
+func (s *Settings) withDefaultsFrom(d Settings) Settings {
 	if s == nil {
 		return d
 	}
@@ -121,6 +164,7 @@ func (s *Settings) Resolved() Settings { return s.withDefaults() }
 
 func (s Settings) ocrOptions() ocr.Options {
 	return ocr.Options{
+		PageV1: ocr.PageV1Params{MaxSide: s.MaxSide, Thresh: s.Thresh, BoxThresh: s.BoxThresh, Pad: s.UnclipRatio},
 		Det: ocr.DetOptions{
 			MaxSide: s.MaxSide, Thresh: float32(s.Thresh), BoxThresh: float32(s.BoxThresh), UnclipRatio: s.UnclipRatio,
 		},

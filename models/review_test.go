@@ -22,6 +22,8 @@ var space = regexp.MustCompile(`\s+`)
 // joins the catalogue: add the entry, run this, record the score.
 //
 //	OCRKIT_REVIEW=1 OCRKIT_MODELS=<cache> go test ./models -run TestCatalogueReview -v -timeout 60m
+//
+// OCRKIT_REVIEW_ONLY=id,id limits it to those models.
 func TestCatalogueReview(t *testing.T) {
 	if os.Getenv("OCRKIT_REVIEW") != "1" {
 		t.Skip("set OCRKIT_REVIEW=1 to download and review every catalogue model")
@@ -39,7 +41,16 @@ func TestCatalogueReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &models.Store{Dir: dir}
+	only := map[string]bool{}
+	for _, id := range strings.Split(os.Getenv("OCRKIT_REVIEW_ONLY"), ",") {
+		if id != "" {
+			only[id] = true
+		}
+	}
 	for _, e := range models.Catalogue() {
+		if len(only) > 0 && !only[e.ID] {
+			continue
+		}
 		var want, of int
 		if _, err := fmt.Sscanf(e.Score, "%d/%d", &want, &of); err != nil {
 			t.Logf("%-18s %s (not checked)", e.ID, e.Score)

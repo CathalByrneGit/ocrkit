@@ -5,6 +5,7 @@
 package ocr
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"strings"
@@ -53,6 +54,12 @@ type Options struct {
 	// Adapters override how images are fed to each model; zero = auto.
 	DetAdapter Adapter
 	RecAdapter Adapter
+	// Pipeline, when set to PaddlePageV1, runs that ocr-formulas pipeline
+	// exactly, with PageV1's numbers, in place of the detector and
+	// recogniser settings above. Its character list comes from the
+	// model set's Dict (.txt) or Config (inference.yml).
+	Pipeline string
+	PageV1   PageV1Params
 }
 
 // Engine bundles detector and recognizer. Safe for concurrent use.
@@ -61,6 +68,7 @@ type Engine struct {
 	rec  *Recognizer
 	opts Options
 	src  RecSource
+	v1   *pageV1 // set when opts.Pipeline is PaddlePageV1
 }
 
 // ModelSet holds the raw bytes needed to build an Engine.
@@ -87,8 +95,18 @@ func New(ms ModelSet, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("recognition model: %w", err)
 	}
-	if opts.DropScore == 0 {
-		opts.DropScore = 0.5
+	var v1 *pageV1
+	switch opts.Pipeline {
+	case "":
+		if opts.DropScore == 0 {
+			opts.DropScore = 0.5
+		}
+	case PaddlePageV1:
+		if v1, err = newPageV1(dm, rm, ms.Dict, ms.Config); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("unknown pipeline %q", opts.Pipeline)
 	}
 	src := RecSource{}
 	if len(ms.Dict) > 0 {
@@ -105,18 +123,19 @@ func New(ms ModelSet, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{det: det, rec: rec, opts: opts, src: src}, nil
+	return &Engine{det: det, rec: rec, opts: opts, src: src, v1: v1}, nil
 }
 
 // WithOptions returns an engine that shares e's loaded models but uses
 // different detection settings, drop score and adapters. It is cheap: no
 // model is reloaded, so settings can change per request.
 func (e *Engine) WithOptions(o Options) (*Engine, error) {
-	if o.DropScore == 0 {
+	if o.DropScore == 0 && e.v1 == nil {
 		o.DropScore = e.opts.DropScore
 	}
 	o.Rec = e.opts.Rec
-	n := &Engine{det: e.det.withOptions(o.Det), rec: e.rec, opts: o, src: e.src}
+	o.Pipeline = e.opts.Pipeline
+	n := &Engine{det: e.det.withOptions(o.Det), rec: e.rec, opts: o, src: e.src, v1: e.v1}
 	var err error
 	if !sameAdapter(o.DetAdapter, e.opts.DetAdapter) {
 		if n.det, err = NewDetector(e.det.model, o.Det, o.DetAdapter); err != nil {
@@ -152,13 +171,56 @@ type ModelInfo struct {
 // Info reports how each model is being fed and read.
 func (e *Engine) Info() ModelInfo { return ModelInfo{Det: e.det.Info(), Rec: e.rec.Info()} }
 
+// Pipeline names the ocr-formulas pipeline the engine runs, or "" for
+// ocrkit's own.
+func (e *Engine) Pipeline() string { return e.opts.Pipeline }
+
 // Process runs detection + recognition on an image.
 func (e *Engine) Process(img image.Image) (*Result, error) {
+	if e.v1 != nil {
+		return e.processV1(img)
+	}
 	return e.ProcessRGB(FromImage(img))
+}
+
+// PageLines runs the engine's ocr-formulas pipeline and returns its lines
+// as the pipeline defines them, before ocrkit drops any.
+func (e *Engine) PageLines(img image.Image) ([]PageLine, error) {
+	if e.v1 == nil {
+		return nil, errors.New("this engine runs no ocr-formulas pipeline")
+	}
+	return e.v1.lines(img, e.opts.PageV1)
+}
+
+func (e *Engine) processV1(img image.Image) (*Result, error) {
+	t0 := time.Now()
+	lines, err := e.v1.lines(img, e.opts.PageV1)
+	if err != nil {
+		return nil, err
+	}
+	b := img.Bounds()
+	res := &Result{Width: b.Dx(), Height: b.Dy()}
+	for _, l := range lines {
+		text := strings.TrimSpace(l.Text)
+		if text == "" || l.Confidence < float64(e.opts.DropScore) {
+			continue
+		}
+		q := Quad{{float64(l.X0), float64(l.Y0)}, {float64(l.X1), float64(l.Y0)}, {float64(l.X1), float64(l.Y1)}, {float64(l.X0), float64(l.Y1)}}
+		ln := Line{Text: l.Text, Confidence: float32(l.Confidence), Box: q, BBox: q.Bounds()}
+		ln.Words = splitWords(RecResult{Text: l.Text, CharPos: l.charPos}, q)
+		ln.Text = text
+		res.Lines = append(res.Lines, ln)
+	}
+	d := time.Since(t0)
+	res.Timing = Timing{Total: d, Detect: d}
+	return res, nil
 }
 
 // ProcessRGB is Process on an already-converted raster.
 func (e *Engine) ProcessRGB(rgb *RGB) (*Result, error) {
+	if e.v1 != nil {
+		return e.processV1(rgb.Image())
+	}
 	t0 := time.Now()
 	quads, scores, err := e.det.Detect(rgb)
 	if err != nil {

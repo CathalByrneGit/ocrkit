@@ -41,9 +41,8 @@ type Result struct {
 // Process runs the full pipeline.
 func Process(store *models.Store, req Request) (*Result, error) {
 	start := time.Now()
-	st := req.Settings.withDefaults()
 	var tables *pleias.Model
-	if st.Layout == "pleias" { // before any OCR, so a missing model fails fast
+	if req.Settings.withDefaults().Layout == "pleias" { // before any OCR, so a missing model fails fast
 		var err error
 		if tables, err = store.TableModel(); err != nil {
 			return nil, err
@@ -53,6 +52,13 @@ func Process(store *models.Store, req Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	var review float64
+	if r, err := store.Resolve(req.Spec); err == nil {
+		if e, ok := models.LookupEntry(r.Set); ok {
+			review = e.Thresholds["default"]
+		}
+	}
+	st := req.Settings.forModel(PipelineDefaults(eng.Pipeline(), review))
 	if eng, err = eng.WithOptions(st.ocrOptions()); err != nil {
 		return nil, err
 	}
