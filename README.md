@@ -108,39 +108,53 @@ ocrkit models rm ppocr-v5-latin
 
 | `-model` | Model | Languages | Size | Read right |
 | --- | --- | --- | --- | --- |
-| `english` (default) | PaddleOCR v3 · English | English | 10 MB | 29/29 |
-| `latin` | PaddleOCR v3 · Latin | English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Nordic, Turkish, ... | 10 MB | 29/29 |
-| `chinese` | PaddleOCR v3 · Chinese | Chinese (simplified/traditional), Japanese, English | 87 MB | – |
-| `korean` | PaddleOCR v3 · Korean | Korean, English | 16 MB | – |
-| `eslav` | PaddleOCR v3 · East Slavic | Russian, Ukrainian, Belarusian | 10 MB | – |
-| `greek` | PaddleOCR v3 · Greek | Greek | 10 MB | – |
-| `arabic` | PaddleOCR v3 · Arabic | Arabic, Persian, Urdu | 11 MB | – |
-| `hindi` | PaddleOCR v3 · Hindi | Hindi, Marathi, Nepali | 11 MB | – |
-| `thai` | PaddleOCR v3 · Thai | Thai | 10 MB | – |
-| `tamil` | PaddleOCR v3 · Tamil | Tamil | 11 MB | – |
-| `telugu` | PaddleOCR v3 · Telugu | Telugu | 11 MB | – |
+| `ppocr-v3-english` (default) | PaddleOCR v3 · English | English | 10 MB | 29/29 |
+| `ppocr-v3-latin` | PaddleOCR v3 · Latin | English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Nordic, Turkish, ... | 10 MB | 29/29 |
+| `ppocr-v3-chinese` | PaddleOCR v3 · Chinese | Chinese (simplified/traditional), Japanese, English | 87 MB | – |
+| `ppocr-v3-korean` | PaddleOCR v3 · Korean | Korean, English | 16 MB | – |
+| `ppocr-v3-eslav` | PaddleOCR v3 · East Slavic | Russian, Ukrainian, Belarusian | 10 MB | – |
+| `ppocr-v3-greek` | PaddleOCR v3 · Greek | Greek | 10 MB | – |
+| `ppocr-v3-arabic` | PaddleOCR v3 · Arabic | Arabic, Persian, Urdu | 11 MB | – |
+| `ppocr-v3-hindi` | PaddleOCR v3 · Hindi | Hindi, Marathi, Nepali | 11 MB | – |
+| `ppocr-v3-thai` | PaddleOCR v3 · Thai | Thai | 10 MB | – |
+| `ppocr-v3-tamil` | PaddleOCR v3 · Tamil | Tamil | 11 MB | – |
+| `ppocr-v3-telugu` | PaddleOCR v3 · Telugu | Telugu | 11 MB | – |
 | `ppocr-v6-tiny` | PaddleOCR v6 · Tiny | Chinese, English | 6 MB | 29/29 |
 | `ppocr-v6-small` | PaddleOCR v6 · Small | Chinese, English | 31 MB | 29/29 |
 | `ppocr-v6-medium` | PaddleOCR v6 · Medium | Chinese, English | 139 MB | 29/29 |
 | `ppocr-v5-mobile` | PaddleOCR v5 · Mobile | Chinese, English, Japanese | 22 MB | 29/29 |
-| `ppocr-v5-server` | PaddleOCR v5 · Server | Chinese, English, Japanese | 173 MB | 29/29 |
+| `ppocr-v5-server` | PaddleOCR v5 · Server | Chinese, English, Japanese | 173 MB | 28/29 |
 | `ppocr-v5-english` | PaddleOCR v5 · English | English | 13 MB | 29/29 |
 | `ppocr-v5-latin` | PaddleOCR v5 · Latin | Latin-script languages | 13 MB | 29/29 |
 
 "Read right" counts strings read correctly on two test invoices (29 known
-strings, `models/testdata/review`), with ocrkit's defaults. The review pages
+strings, `models/testdata/review`), with default settings. The review pages
 are Latin script, so the other v3 languages are listed unscored. Each model's
 files are pinned to the revision that was reviewed and checked by SHA-256.
+The v3 models also answer to their old names (`english`, `latin`, ...).
 Models sharing a file (the v3 languages share one line finder) keep it until
 the last of them is removed. `make embed` compiles the english model into the
 binary for offline use.
 
-**Adding a model** is a code change: an entry in `models/catalogue.go`, then
-the review test, which downloads every model and fails if one reads worse
-than its recorded score:
+**Where the list comes from.** The models, their pinned files and their
+pipelines are defined in [ocr-formulas](https://github.com/CathalByrneGit/ocr-formulas),
+which the [ocrformulas](https://github.com/CathalByrneGit/ocrformulas) R
+package reads too. Each reviewed model runs ocr-formulas' `paddle-page-v1`
+pipeline step for step, so ocrkit and R return the same lines, boxes and
+confidences. ocrkit offers a formula only once `verification/ocrkit.json`
+there records a review of its current version. A copy is built into the
+binary; `ocrkit models update` fetches the latest (or `ocrkit models update
+<branch|tag|commit>`), checks every formula, and keeps it in the cache.
+`ocrkit models list` shows which copy is in use.
+
+**Adding a model** happens in ocr-formulas: add the formula, then run the
+review test here against it (`scripts/sync-formulas.sh ../ocr-formulas`
+copies it in), which downloads each model and fails if one reads worse than
+its recorded score, and record the score in `verification/ocrkit.json`:
 
 ```sh
 OCRKIT_REVIEW=1 go test ./models -run TestCatalogueReview -v -timeout 60m
+OCRKIT_REVIEW=1 OCRKIT_REVIEW_ONLY=ppocr-v6-tiny go test ./models -run TestCatalogueReview -v
 ```
 
 The **Review models** GitHub workflow runs the same test by hand.
@@ -202,12 +216,16 @@ overlay or CLI flags:
 | Setting | Default | Effect |
 | --- | --- | --- |
 | preset | balanced | `fast` (736 px, 150 DPI), `balanced`, `accurate` (1600 px, 300 DPI, keeps fainter text) |
-| detector size `-max-side` | 960 | longest side fed to the detector; raise for small print |
-| pixel / box threshold | 0.3 / 0.6 | detection sensitivity |
-| box expansion `-unclip` | 1.8 | grow boxes before recognition |
-| min line confidence `-min-conf` | 0.5 | drop uncertain lines |
-| PDF DPI `-dpi` | 200 | PDF render resolution |
-| review below `-review-below` | 0.8 | flag low-confidence fields |
+| detector size `-max-side` | 1280 (960) | longest side fed to the detector; raise for small print |
+| pixel / box threshold | 0.3 / 0.5 (0.3 / 0.6) | detection sensitivity |
+| box expansion `-unclip` | 1.5 (1.8) | grow boxes before recognition |
+| min line confidence `-min-conf` | keep all (0.5) | drop uncertain lines |
+| PDF DPI `-dpi` | 150 (200) | PDF render resolution |
+| review below `-review-below` | the model's threshold, 0.5 (0.8) | flag low-confidence fields |
+
+The first default is `paddle-page-v1`'s, used by every reviewed model; the
+one in brackets applies to models you install yourself or give with
+`-det/-rec/-dict`. A setting left at its default follows the model.
 | tables `-layout` | builtin | `pleias`: rebuild tables with Pleias-OCR's structure model ([Tables](#tables)) |
 | model input `-norm -color -resize -words -blank` | auto | recogniser scaling (`paddle`, `imagenet`, `unit`, `raw`), `rgb`/`bgr`, `pad`/`stretch`, word-by-word, blank `first`/`last` |
 

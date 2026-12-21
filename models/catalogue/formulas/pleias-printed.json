@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "pleias-printed",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": "PleIAs/Pleias-OCR",
+  "revision": "c156e83be3c54dd39a61e2645a4c7bdc9a6da2c3",
+  "pipeline": "pleias-printed-v1",
+  "artifacts": {
+    "det": {
+      "path": "onnx/det.onnx",
+      "sha256": "99f7fac15b80f93a7baa1116d0f95dc4a11376747afd24459e7418e6850bfa63"
+    },
+    "manifest": {
+      "path": "onnx/manifest.json",
+      "sha256": "f65ff325168ac5b11ee2accba0343f59a530248483c17e9d88798aa8b887444e"
+    },
+    "orient2_line": {
+      "path": "onnx/orient2_line.onnx",
+      "sha256": "1e7986a92e43c69ea421b91ad2d9c39e6041455e2352126bf85bbcce300b2c91"
+    },
+    "orient2_page": {
+      "path": "onnx/orient2_page.onnx",
+      "sha256": "711270e7cc7ae03f8160a2cb05b24db3e0fa1eb7a1cd6fb91a1f5ed70025476e"
+    },
+    "rec_base": {
+      "path": "onnx/rec_base.onnx",
+      "sha256": "9497f6f647c9c6e4e16ab635427a2675e419dacdb9fca310cc9860aadfa72a9e"
+    },
+    "rec_cjk": {
+      "path": "onnx/rec_cjk.onnx",
+      "sha256": "f294bad905f47a66dcb6244fbf628cea9b6d2df7f75a229d42c6bff1b7954424"
+    },
+    "rec_rtl": {
+      "path": "onnx/rec_rtl.onnx",
+      "sha256": "e8c338271bda8864823a486cfa8a1487a9ed4a16760c3b97ee91a60fc73410c2"
+    },
+    "rec_world": {
+      "path": "onnx/rec_world.onnx",
+      "sha256": "da25375851b7ad7f1508cd2cbc9de6c7fa63be88fb4b4bbc7ec8a1c680647479"
+    },
+    "rel2": {
+      "path": "onnx/rel2.onnx",
+      "sha256": "3a0e69631c3fb44501184973d342f6763ed8fdc559086bddb066831cdc0ae3e6"
+    },
+    "rel2_gemb": {
+      "path": "onnx/rel2_gemb.npy",
+      "sha256": "8620132021dd33788850520ab9b54341d448911060c74c13db1a0a376976685c"
+    },
+    "route_v2_enc": {
+      "path": "onnx/route_v2_enc.onnx",
+      "sha256": "ec76a71c7b3ef27ced5155cfce0a948fc9b5d551d976d6e9014093f680d7f8b9"
+    },
+    "route_v2_page": {
+      "path": "onnx/route_v2_page.onnx",
+      "sha256": "1ee4cccc9869b3e763e3a1166ac083baca4cf85a8fea132333a40ad2caf15300"
+    },
+    "vocabs": {
+      "path": "onnx/vocabs.json",
+      "sha256": "1b827be666595c2f5e573a30416eeaa1facf54aea063f7fc53ce829c3334fe18"
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.8
+    }
+  }
+}

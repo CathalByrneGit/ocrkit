@@ -1,0 +1,42 @@
+{
+  "schema": 2,
+  "id": "ppocr-v6-medium",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "PaddlePaddle/PP-OCRv6_medium_rec_onnx",
+  "revision": "50c7eacafc52fa7bcf4194e8cd08e46f8558504b",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v6",
+    "variant": "Medium",
+    "languages": "Chinese, English",
+    "note": "slow on CPU"
+  },
+  "artifacts": {
+    "network": {
+      "path": "inference.onnx",
+      "sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "size": 76554979
+    },
+    "config": {
+      "path": "inference.yml",
+      "sha256": "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129",
+      "size": 150580
+    },
+    "detector": {
+      "repository": "PaddlePaddle/PP-OCRv6_medium_det_onnx",
+      "revision": "61323801669c338b7891481ec7bac61ce31b576a",
+      "path": "inference.onnx",
+      "sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+      "size": 62032837
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

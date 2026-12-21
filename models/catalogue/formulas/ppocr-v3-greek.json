@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "id": "ppocr-v3-greek",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "monkt/paddleocr-onnx",
+  "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v3",
+    "variant": "Greek",
+    "languages": "Greek"
+  },
+  "artifacts": {
+    "network": {
+      "path": "languages/greek/rec.onnx",
+      "sha256": "13373f736dbb229e96945fc41c2573403d91503b0775c7b7294839e0c5f3a7a3",
+      "size": 7791200
+    },
+    "config": {
+      "path": "languages/greek/dict.txt",
+      "sha256": "31defc62c0c3ad3674a82da6192226a2ba98ef4ff014a7045cb88d59f9c3de31",
+      "size": 1103
+    },
+    "detector": {
+      "repository": "monkt/paddleocr-onnx",
+      "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+      "path": "detection/v3/det.onnx",
+      "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935",
+      "size": 2429873
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

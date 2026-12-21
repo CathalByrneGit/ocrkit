@@ -393,7 +393,11 @@ func (s *Store) Engine(sp Spec) (*ocr.Engine, error) {
 			return nil, err
 		}
 	}
-	e, err := ocr.New(ms, s.Options)
+	opts := s.Options
+	if ent, ok := LookupEntry(r.Set); ok && sp.Det == "" && sp.Rec == "" && sp.Dict == "" {
+		opts.Pipeline = ent.Pipeline // a formula: run its pipeline
+	}
+	e, err := ocr.New(ms, opts)
 	if err != nil {
 		return nil, err
 	}

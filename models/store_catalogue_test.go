@@ -44,7 +44,7 @@ func TestSetsCatalogueFirst(t *testing.T) {
 	m["someone/crnn"] = &Installed{Repo: "someone/crnn", Files: []hub.File{{Path: "rec.onnx"}, {Path: "dict.txt"}}}
 	s.writeManifest(m)
 	sets := s.Sets()
-	if sets[0].ID != "english" || sets[0].Kind != "catalogue" || sets[0].Name != "PaddleOCR v3 · English" || !sets[0].Reviewed ||
+	if sets[0].ID != DefaultModel || sets[0].Kind != "catalogue" || sets[0].Name != "PaddleOCR v3 · English" || !sets[0].Reviewed ||
 		sets[0].Family != "PaddleOCR v3" || sets[0].Variant != "English" || sets[0].Score != "29/29" {
 		t.Fatalf("first set: %+v", sets[0])
 	}

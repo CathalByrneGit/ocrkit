@@ -125,7 +125,7 @@ func newModel(store *models.Store, files []string) *model {
 		files: map[string][]hub.File{}, fileRev: map[string]string{}, filesErr: map[string]string{},
 		settings: app.DefaultSettings(),
 	}
-	m.sets, m.modelID = store.Sets(), "english"
+	m.sets, m.modelID = store.Sets(), models.DefaultModel
 	for _, f := range files {
 		m.docs = append(m.docs, &docEntry{path: f})
 	}

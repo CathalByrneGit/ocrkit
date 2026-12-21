@@ -11,9 +11,10 @@ import (
 // finds tables, it reads no text).
 const TablesID = "pleias-tables"
 
-func tableRefs() []Ref {
-	return []Ref{{Repo: PleiasRepo, Path: "onnx/rel2.onnx"}, {Repo: PleiasRepo, Path: "onnx/rel2_gemb.npy"}}
-}
+// tableFiles are the table model's files, from the pleias-tables formula.
+var tableFiles []Ref
+
+func tableRefs() []Ref { return tableFiles }
 
 // fileReady says whether a pinned file is embedded or cached at its size.
 func (s *Store) fileReady(r Ref) (ok, emb bool) {
@@ -32,6 +33,7 @@ func (s *Store) fileReady(r Ref) (ok, emb bool) {
 
 // modelFiles names a catalogue model (or TablesID) and lists its files.
 func modelFiles(id string) (name string, refs []Ref, ok bool) {
+	id = canonicalID(id)
 	if id == TablesID {
 		return "Pleias tables", tableRefs(), true
 	}
@@ -85,6 +87,7 @@ func (s *Store) RemoveModel(id string) error {
 	if !ok {
 		return fmt.Errorf("unknown model %q", id)
 	}
+	id = canonicalID(id)
 	inUse := map[string]bool{}
 	for _, o := range Catalogue() {
 		if o.ID == id {

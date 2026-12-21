@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "id": "ppocr-v3-chinese",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "monkt/paddleocr-onnx",
+  "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v3",
+    "variant": "Chinese",
+    "languages": "Chinese (simplified/traditional), Japanese, English"
+  },
+  "artifacts": {
+    "network": {
+      "path": "languages/chinese/rec.onnx",
+      "sha256": "26fa4f47060f58e25962b9af6beaee05c8182b90e026c4ecc6db165d9dfdc38a",
+      "size": 84468836
+    },
+    "config": {
+      "path": "languages/chinese/dict.txt",
+      "sha256": "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
+      "size": 74012
+    },
+    "detector": {
+      "repository": "monkt/paddleocr-onnx",
+      "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+      "path": "detection/v3/det.onnx",
+      "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935",
+      "size": 2429873
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

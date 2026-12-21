@@ -28,7 +28,7 @@ func TestModelsAPIShape(t *testing.T) {
 	}
 	var sets []models.Set
 	json.Unmarshal(got["sets"], &sets)
-	if len(sets) == 0 || sets[0].Kind != "catalogue" || sets[0].ID != "english" {
+	if len(sets) == 0 || sets[0].Kind != "catalogue" || sets[0].ID != models.DefaultModel {
 		t.Fatalf("sets[0] = %+v", sets)
 	}
 }

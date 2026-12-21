@@ -265,3 +265,13 @@ func (m *RGB) resizeArea(w, h int) *RGB {
 	}
 	return out
 }
+
+// Image returns the raster as an opaque image.
+func (r *RGB) Image() image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, r.W, r.H))
+	for i := 0; i < r.W*r.H; i++ {
+		copy(img.Pix[i*4:i*4+3], r.Pix[i*3:i*3+3])
+		img.Pix[i*4+3] = 255
+	}
+	return img
+}
