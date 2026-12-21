@@ -31,7 +31,7 @@ func TestVisualRTL(t *testing.T) {
 func fixtureReadInputs(name string, f engFixture) ([]ocr.Rect, map[[4]float64]ocr.Quad, routing) {
 	boxes := rects(f.ReadIn)
 	quads := map[[4]float64]ocr.Quad{}
-	if name != "strip" {
+	if !isStripFx(name) {
 		for i, b := range f.Det.Boxes {
 			if q := f.Det.Quads[i]; q != nil {
 				var qq ocr.Quad
@@ -44,7 +44,7 @@ func fixtureReadInputs(name string, f engFixture) ([]ocr.Rect, map[[4]float64]oc
 	}
 	var rt routing
 	for i := range f.Route.PScript4 {
-		if name != "strip" && f.Route.NTMask[i] {
+		if !isStripFx(name) && f.Route.NTMask[i] {
 			continue
 		}
 		var s [4]float32
@@ -65,7 +65,7 @@ func TestReadPageFixtures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g, f := loadEngineFixture(t, name)
 			boxes, quads, rt := fixtureReadInputs(name, f)
-			reads, dropped, err := e.readPage(upright(t, g, f), boxes, quads, rt, name == "strip")
+			reads, dropped, err := e.readPage(upright(t, g, f), boxes, quads, rt, isStripFx(name))
 			if err != nil {
 				t.Fatal(err)
 			}

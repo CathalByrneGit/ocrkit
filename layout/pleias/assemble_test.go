@@ -129,7 +129,7 @@ func TestAssembleFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range engineFixtures {
-		if name == "strip" { // the strip path makes its own one-element doc
+		if isStripFx(name) { // the strip path makes its own one-element doc
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

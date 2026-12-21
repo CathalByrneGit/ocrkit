@@ -11,7 +11,22 @@ import (
 
 // The engine fixtures, made by testdata/engine/reference.py with
 // Pleias-OCR's own Python.
-var engineFixtures = []string{"dutch", "korean", "arabic", "natural", "gazetteer", "small", "rotated", "strip"}
+var engineFixtures = []string{"dutch", "korean", "arabic", "natural", "gazetteer", "small", "rotated", "strip", "dense", "blankstrip"}
+
+// densePage is reference.py's dense_page: the small page tiled 3 rows by 4
+// columns, a 2 px black rule down each seam between columns.
+func densePage(s *gray) *gray {
+	g := newGray(s.W*4, s.H*3)
+	for y := 0; y < g.H; y++ {
+		for x := 0; x < g.W; x++ {
+			g.Pix[y*g.W+x] = s.Pix[(y%s.H)*s.W+x%s.W]
+		}
+		for c := 1; c < 4; c++ {
+			g.Pix[y*g.W+c*s.W-1], g.Pix[y*g.W+c*s.W] = 0, 0
+		}
+	}
+	return g
+}
 
 type fxReads struct {
 	I    int       `json:"i"`
@@ -76,8 +91,17 @@ func readFixtureJSON(t *testing.T, name string) engFixture {
 func loadEngineFixture(t *testing.T, name string) (*gray, engFixture) {
 	t.Helper()
 	file := name
-	if name == "rotated" {
+	switch name {
+	case "rotated":
 		file = "dutch"
+	case "dense":
+		file = "small"
+	case "blankstrip":
+		g := newGray(800, 200)
+		for i := range g.Pix {
+			g.Pix[i] = 255
+		}
+		return g, readFixtureJSON(t, name)
 	}
 	f, err := os.Open(filepath.Join("testdata", "engine", file+".png"))
 	if err != nil {
@@ -89,8 +113,11 @@ func loadEngineFixture(t *testing.T, name string) (*gray, engFixture) {
 		t.Fatal(err)
 	}
 	g := toGray(Gray(img))
-	if name == "rotated" {
+	switch name {
+	case "rotated":
 		g = rot90(g, 3)
+	case "dense":
+		g = densePage(g)
 	}
 	return g, readFixtureJSON(t, name)
 }
@@ -105,3 +132,7 @@ func bundleDir(t *testing.T) string {
 	}
 	return d
 }
+
+// isStripFx reports whether a fixture goes through the single-line strip
+// path.
+func isStripFx(name string) bool { return name == "strip" || name == "blankstrip" }

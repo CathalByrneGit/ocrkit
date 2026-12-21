@@ -30,7 +30,7 @@ func upright(t *testing.T, g *gray, f engFixture) *gray {
 func TestDetectPageFixtures(t *testing.T) {
 	e := testEngine(t)
 	for _, name := range engineFixtures {
-		if name == "strip" {
+		if isStripFx(name) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

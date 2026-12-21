@@ -180,11 +180,25 @@ def cv2ops():
     return cases
 
 
+def dense_page(small):
+    """Tiny print with column rules: the half-size Dutch page tiled 3 rows by
+    4 columns, a 2 px black rule down each seam between columns. Detection
+    takes its dense pass and cuts lines at the rules."""
+    h, w = small.shape
+    g = np.tile(small, (3, 4))
+    for c in range(1, 4):
+        g[:, c * w - 1:c * w + 1] = 0
+    return np.ascontiguousarray(g)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--only", default="", help="comma-separated fixture names to (re)write; default all")
     a = ap.parse_args()
+    only = set(filter(None, a.only.split(",")))
+    want = lambda n: not only or n in only
     E, D = load_pleias(a.src)
     ocr = E.PleiasOCR(os.path.join(a.src, "onnx"), threads=1)
     r = Recorder(E, ocr)
@@ -200,15 +214,24 @@ def main():
     d1 = pages[1][1]
     pages.append(("small", cv2.resize(d1, (d1.shape[1] // 2, d1.shape[0] // 2), interpolation=cv2.INTER_AREA)))
     pages.append(("rotated", np.ascontiguousarray(np.rot90(d1, -1))))
+    pages.append(("dense", dense_page(pages[-2][1])))
+    pages.append(("blankstrip", np.full((200, 800), 255, np.uint8)))
     done = {}
     for name, g in pages:
+        if not want(name) and not (name == "natural" and want("strip")):
+            continue
         rec, _ = fixture(E, D, ocr, r, g)
         done[name] = rec
-        if name != "rotated":  # the Go tests turn dutch.png themselves
+        if name not in ("rotated", "dense", "blankstrip"):  # the Go tests make these themselves
             cv2.imwrite(os.path.join(a.out, name + ".png"), g)
         with open(os.path.join(a.out, name + ".json"), "w") as f:
             json.dump(rec, f, ensure_ascii=False)
         print(name, g.shape, "rot", (rec["orient"] or {}).get("rot_k"), "elements", len(rec["doc"]["elements"]))
+    if not want("strip"):
+        if want("cv2ops"):
+            with open(os.path.join(a.out, "cv2ops.json"), "w") as f:
+                json.dump(cv2ops(), f)
+        return
     # strip: the longest detected line of the natural-history page
     nat = pages[0][1]
     b = max(done["natural"]["det"]["boxes"], key=lambda b: b[2] - b[0])

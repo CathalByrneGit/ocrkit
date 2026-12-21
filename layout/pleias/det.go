@@ -23,6 +23,10 @@ type region struct {
 	Score float64
 }
 
+// traceHook, when a test sets it, is told which of the rarer branches a
+// page took. It is nil in normal use.
+var traceHook func(branch string, taken bool)
+
 // canvas is a letterboxed detector input: ink (1 - gray/255) top-left,
 // zeros elsewhere, at scale S.
 type canvas struct {
@@ -398,6 +402,9 @@ func (e *Engine) detectPage(g *gray, cache *detCache) ([]ocr.Rect, map[[4]float6
 		}
 	}
 
+	if traceHook != nil {
+		traceHook("det_dense", denseZoomed)
+	}
 	if denseZoomed && cfg.DetColRuleCut {
 		vr := detectVerticalRules(g)
 		any := false
@@ -406,6 +413,9 @@ func (e *Engine) detectPage(g *gray, cache *detCache) ([]ocr.Rect, map[[4]float6
 				any = true
 				break
 			}
+		}
+		if traceHook != nil {
+			traceHook("det_dense_colrule", any)
 		}
 		if any {
 			core = append([]float32(nil), core...)

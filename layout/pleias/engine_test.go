@@ -151,3 +151,21 @@ func TestPageMapping(t *testing.T) {
 		}
 	}
 }
+
+// TestDenseBranches checks that the dense fixture really takes the rarer
+// detection branches it was made for, so its match with Pleias covers them.
+func TestDenseBranches(t *testing.T) {
+	e := newTestEngine(t)
+	g, _ := loadEngineFixture(t, "dense")
+	taken := map[string]bool{}
+	traceHook = func(b string, ok bool) { taken[b] = taken[b] || ok }
+	defer func() { traceHook = nil }()
+	if _, err := e.Read(g.image()); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{"det_dense", "det_dense_colrule", "vote_zoom"} {
+		if !taken[b] {
+			t.Errorf("dense page did not take %s (%v)", b, taken)
+		}
+	}
+}

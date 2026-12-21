@@ -94,6 +94,9 @@ func (e *Engine) lineFlipVote(g *gray) (int, float64, float64, *detCache, error)
 				amax := math.Max(float64(e.cfg.AdaptiveMax), 2560)
 				s := can.S
 				k := math.Min(amax/math.Max(Hh, Ww), 20/math.Max(mh, 1)*s) / s
+				if traceHook != nil {
+					traceHook("vote_zoom", k > 1.15)
+				}
 				if k > 1.15 {
 					nh := int(math.Ceil(Hh*s*k/32) * 32)
 					nw := int(math.Ceil(Ww*s*k/32) * 32)

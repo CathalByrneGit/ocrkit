@@ -5,7 +5,7 @@ import "testing"
 func TestOrientFixtures(t *testing.T) {
 	e := testEngine(t)
 	for _, name := range engineFixtures {
-		if name == "strip" {
+		if isStripFx(name) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
