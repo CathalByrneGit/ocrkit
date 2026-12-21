@@ -270,7 +270,14 @@ proxies `/api` to port 8080.
 
 ![Web UI: a batch, with fields to check per document](docs/screenshots/web-batch.png)
 
-## Build
+## Install
+
+Download a binary for Linux, macOS or Windows (amd64 or arm64) from the
+[releases page](https://github.com/CathalByrneGit/ocrkit/releases), check it
+against `SHA256SUMS`, and put it on your `PATH`. On macOS, clear the download
+quarantine first: `xattr -d com.apple.quarantine ocrkit-darwin-*`.
+
+Or with Go:
 
 ```sh
 go install github.com/CathalByrneGit/ocrkit/cmd/ocrkit@latest
@@ -291,3 +298,8 @@ workspace, so ocrkit builds against your local goonnx:
 ```sh
 go work init ./ocrkit ./goonnx
 ```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The table structure code in `layout/pleias` is
+ported from Pleias-OCR (MIT); see [NOTICE](NOTICE).
