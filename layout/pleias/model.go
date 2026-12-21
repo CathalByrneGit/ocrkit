@@ -15,6 +15,9 @@ type Model struct {
 	gemb []float32
 	dim  int
 	mu   sync.Mutex
+	// spans feeds rel2's column and row span predictions to the table
+	// builder (rel_spans).
+	spans bool
 }
 
 // Load reads rel2.onnx and rel2_gemb.npy.
@@ -42,7 +45,7 @@ func Load(rel2Path, gembPath string) (*Model, error) {
 	if len(shape) != 2 || shape[0] != nBuckets {
 		return nil, fmt.Errorf("rel2_gemb: shape %v, want [%d, dim]", shape, nBuckets)
 	}
-	return &Model{net: net, gemb: gemb, dim: shape[1]}, nil
+	return &Model{net: net, gemb: gemb, dim: shape[1], spans: true}, nil
 }
 
 func flat(rows [][]float32, w int) []float32 {
@@ -53,20 +56,28 @@ func flat(rows [][]float32, w int) []float32 {
 	return out
 }
 
-// run feeds rel2 the features f [n][34] and glyph embeddings ge [n][dim];
-// the recogniser embeddings are zeros, flagged absent.
-func (m *Model) run(f, ge [][]float32) (*outputs, error) {
+// run feeds rel2 the features f [n][34], glyph embeddings ge [n][dim] and
+// the recogniser embeddings emb (a row of the wrong length, or a nil emb,
+// is zeros flagged absent).
+func (m *Model) run(f, ge, emb [][]float32) (*outputs, error) {
 	n := len(f)
 	in := m.net.Inputs
 	embDim := m.dim
 	if d := in[2].Dims; len(d) == 3 && d[2].Value > 0 {
 		embDim = int(d[2].Value)
 	}
+	e, has := make([]float32, n*embDim), make([]float32, n)
+	for i := 0; i < n && i < len(emb); i++ {
+		if len(emb[i]) == embDim {
+			copy(e[i*embDim:], emb[i])
+			has[i] = 1
+		}
+	}
 	res, err := m.net.Run(map[string]*onnx.Tensor{
 		in[0].Name: onnx.FromFloats(flat(f, nFeat), 1, n, nFeat),
 		in[1].Name: onnx.FromFloats(flat(ge, m.dim), 1, n, m.dim),
-		in[2].Name: onnx.NewFloat(1, n, embDim),
-		in[3].Name: onnx.NewFloat(1, n),
+		in[2].Name: onnx.FromFloats(e, 1, n, embDim),
+		in[3].Name: onnx.FromFloats(has, 1, n),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("rel2: %w", err)
@@ -84,7 +95,12 @@ func (m *Model) run(f, ge [][]float32) (*outputs, error) {
 		return out, nil
 	}
 	o := &outputs{}
-	for k, dst := range map[int]*[][]float32{2: &o.Same, 3: &o.Cell, 4: &o.Cls, 5: &o.Row, 6: &o.Col, 8: &o.CSpan, 9: &o.RSpan} {
+	st := res[m.net.Outputs[1].Name]
+	if st == nil || st.DType != onnx.Float32 || len(st.F) != n {
+		return nil, fmt.Errorf("rel2: output %s has an unexpected shape", m.net.Outputs[1].Name)
+	}
+	o.Start = st.F
+	for k, dst := range map[int]*[][]float32{0: &o.Succ, 7: &o.Before, 2: &o.Same, 3: &o.Cell, 4: &o.Cls, 5: &o.Row, 6: &o.Col, 8: &o.CSpan, 9: &o.RSpan} {
 		if *dst, err = get(k); err != nil {
 			return nil, err
 		}

@@ -76,6 +76,7 @@ type Bundle struct {
 	configs map[string]string
 	mu      sync.Mutex
 	loaded  map[string]*onnx.Model
+	rel     *Model
 }
 
 // OpenBundle reads dir/manifest.json, or dir/onnx/manifest.json.
@@ -133,6 +134,25 @@ func (b *Bundle) Has(key string) bool {
 	}
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// rel2 loads the rel2 layout model and its glyph embedding, once.
+func (b *Bundle) rel2() (*Model, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.rel != nil {
+		return b.rel, nil
+	}
+	if b.path("rel2") == "" || b.path("rel2_gemb") == "" {
+		return nil, fmt.Errorf("pleias bundle: manifest has no rel2 model")
+	}
+	m, err := Load(b.path("rel2"), b.path("rel2_gemb"))
+	if err != nil {
+		return nil, fmt.Errorf("pleias bundle: %w", err)
+	}
+	m.spans = b.Cfg.RelSpans
+	b.rel = m
+	return m, nil
 }
 
 // model loads the model the manifest names for key, once.
