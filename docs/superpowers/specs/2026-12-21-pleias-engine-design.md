@@ -29,10 +29,10 @@ by step, checking each step against Pleias's own output.
 
 - Sheet music (`det_music`, `omr_runtime`, `music.py`): its own runtime,
   a later project.
-- The handwriting language model ("engram", `use_hw_engram`): its decoder
-  (`_vendor/engram_decode.py`) is not in either repository, and its packs are
-  Python pickles. Greedy decoding is used, as Pleias does when the pack is
-  absent. *(Decided here; revisit if Pleias publishes the decoder.)*
+- The handwriting language model ("engram", `use_hw_engram`): Pleias-OCR
+  ships its decoder but no pack, so regular Pleias already reads handwriting
+  greedily; only Extended ships the pack, as Python pickles, which ocrkit
+  won't load. Extended handwriting is read greedily too. *(Decided here.)*
 - Ancient scripts (`rec_ancient`, Extended): Pleias runs them through a
   separate class, `PleiasAncientOCR`, with its own detector decoding, not
   through `predict_image`. A possible later catalogue entry of its own.
