@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "ppocr-v5-english-line",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx",
+  "revision": "3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b",
+  "pipeline": "paddle-ctc-v1",
+  "artifacts": {
+    "network": {"path":"inference.onnx","sha256":"b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"},
+    "config": {"path":"inference.yml","sha256":"27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067"}
+  },
+  "presets": {
+    "default": {"threshold":0.5},
+    "strict": {"threshold":0.9}
+  }
+}

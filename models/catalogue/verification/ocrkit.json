@@ -1,0 +1,101 @@
+{
+  "ppocr-v3-english": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v3-arabic": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-chinese": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-eslav": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-greek": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-hindi": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-korean": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-latin": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v3-tamil": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-telugu": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v3-thai": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": null,
+    "note": "The review pages are Latin script."
+  },
+  "ppocr-v6-tiny": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v6-small": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v6-medium": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v5-mobile": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v5-server": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v5-english": {
+    "version": "0.1.1",
+    "date": "2026-12",
+    "score": "29/29"
+  },
+  "ppocr-v5-latin": {
+    "version": "0.1.0",
+    "date": "2026-12",
+    "score": "29/29"
+  }
+}

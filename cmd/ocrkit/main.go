@@ -396,7 +396,7 @@ func runModels(store *models.Store, args []string) error {
 	case "pull":
 		ids := args[1:]
 		if len(ids) == 0 {
-			ids = []string{"english"}
+			ids = []string{models.DefaultModel}
 		}
 		for _, id := range ids {
 			if err := store.PullModel(id); err != nil {

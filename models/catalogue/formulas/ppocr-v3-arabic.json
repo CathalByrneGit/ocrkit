@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "id": "ppocr-v3-arabic",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "monkt/paddleocr-onnx",
+  "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v3",
+    "variant": "Arabic",
+    "languages": "Arabic, Persian, Urdu"
+  },
+  "artifacts": {
+    "network": {
+      "path": "languages/arabic/rec.onnx",
+      "sha256": "7982d371612785238fd99080cff36354deaec84fdc6ff7da9c82af4243fa0c9a",
+      "size": 8978664
+    },
+    "config": {
+      "path": "languages/arabic/dict.txt",
+      "sha256": "637c27c88512c22089bef927b34ada08f748dc132ac70facd68d8202384c2726",
+      "size": 405
+    },
+    "detector": {
+      "repository": "monkt/paddleocr-onnx",
+      "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+      "path": "detection/v3/det.onnx",
+      "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935",
+      "size": 2429873
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

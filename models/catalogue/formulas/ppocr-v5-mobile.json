@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "id": "ppocr-v5-mobile",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "PaddlePaddle/PP-OCRv5_mobile_rec_onnx",
+  "revision": "ed152b8b495f84de93cda5709d768548a9127622",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v5",
+    "variant": "Mobile",
+    "languages": "Chinese, English, Japanese"
+  },
+  "artifacts": {
+    "network": {
+      "path": "inference.onnx",
+      "sha256": "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092",
+      "size": 16534782
+    },
+    "config": {
+      "path": "inference.yml",
+      "sha256": "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e",
+      "size": 148345
+    },
+    "detector": {
+      "repository": "PaddlePaddle/PP-OCRv5_mobile_det_onnx",
+      "revision": "e6f4fa85f00e168c862bc462aebca69eef9b3d3d",
+      "path": "inference.onnx",
+      "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+      "size": 4826518
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

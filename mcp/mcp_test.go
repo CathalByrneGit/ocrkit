@@ -57,7 +57,7 @@ func TestListModelsReviewed(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Models) == 0 || got.Models[0].ID != "english" || !got.Models[0].Reviewed || got.Models[0].Family != "PaddleOCR v3" {
+	if len(got.Models) == 0 || got.Models[0].ID != models.DefaultModel || !got.Models[0].Reviewed || got.Models[0].Family != "PaddleOCR v3" {
 		t.Fatalf("models[0] = %+v", got.Models)
 	}
 	for _, tl := range tools {

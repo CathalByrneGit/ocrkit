@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "id": "ppocr-v3-korean",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "monkt/paddleocr-onnx",
+  "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v3",
+    "variant": "Korean",
+    "languages": "Korean, English"
+  },
+  "artifacts": {
+    "network": {
+      "path": "languages/korean/rec.onnx",
+      "sha256": "322f140154c820fcb83c3d24cfe42c9ec70dd1a1834163306a7338136e4f1eaa",
+      "size": 13401252
+    },
+    "config": {
+      "path": "languages/korean/dict.txt",
+      "sha256": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
+      "size": 47451
+    },
+    "detector": {
+      "repository": "monkt/paddleocr-onnx",
+      "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+      "path": "detection/v3/det.onnx",
+      "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935",
+      "size": 2429873
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

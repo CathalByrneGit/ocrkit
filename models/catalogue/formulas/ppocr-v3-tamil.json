@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "id": "ppocr-v3-tamil",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "monkt/paddleocr-onnx",
+  "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+  "pipeline": "paddle-page-v1",
+  "display": {
+    "family": "PaddleOCR v3",
+    "variant": "Tamil",
+    "languages": "Tamil"
+  },
+  "artifacts": {
+    "network": {
+      "path": "languages/tamil/rec.onnx",
+      "sha256": "fba9a00af746c8f3ef4f091cf966880222cd7245a60f6a953670593630c0ca4f",
+      "size": 8970084
+    },
+    "config": {
+      "path": "languages/tamil/dict.txt",
+      "sha256": "e93e694814afd9ff1e918b6f4bb4267fb4c65a9344ee5d7464f9135b90c0a270",
+      "size": 352
+    },
+    "detector": {
+      "repository": "monkt/paddleocr-onnx",
+      "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+      "path": "detection/v3/det.onnx",
+      "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935",
+      "size": 2429873
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.9
+    }
+  }
+}

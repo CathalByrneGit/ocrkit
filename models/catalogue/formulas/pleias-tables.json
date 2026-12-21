@@ -1,0 +1,29 @@
+{
+  "schema": 2,
+  "id": "pleias-tables",
+  "version": "0.1.1",
+  "license": "MIT",
+  "repository": "PleIAs/Pleias-OCR",
+  "revision": "c156e83be3c54dd39a61e2645a4c7bdc9a6da2c3",
+  "pipeline": "rel2-lines-v1",
+  "artifacts": {
+    "network": {
+      "path": "onnx/rel2.onnx",
+      "sha256": "3a0e69631c3fb44501184973d342f6763ed8fdc559086bddb066831cdc0ae3e6",
+      "size": 12885483
+    },
+    "glyphs": {
+      "path": "onnx/rel2_gemb.npy",
+      "sha256": "8620132021dd33788850520ab9b54341d448911060c74c13db1a0a376976685c",
+      "size": 3145856
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.5
+    },
+    "strict": {
+      "threshold": 0.65
+    }
+  }
+}
