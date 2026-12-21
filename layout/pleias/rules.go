@@ -18,38 +18,9 @@ func ruleMaps(g *image.Gray) (hr, vr []uint8, w, h int) {
 func clampI(v, lo, hi int) int { return min(max(v, lo), hi) }
 
 // adaptiveThreshold: 1 where a pixel is at least 15 darker than the mean
-// of its 31x31 neighbourhood (borders replicated, mean rounded).
+// of its 31x31 neighbourhood.
 func adaptiveThreshold(g *image.Gray, w, h int) []uint8 {
-	const r, area = 15, 31 * 31
-	px := func(x, y int) int { return int(g.Pix[clampI(y, 0, h-1)*g.Stride+clampI(x, 0, w-1)]) }
-	// horizontal sums with replicated borders, then vertical
-	hs := make([]int, w*h)
-	for y := 0; y < h; y++ {
-		s := 0
-		for x := -r; x <= r; x++ {
-			s += px(x, y)
-		}
-		for x := 0; x < w; x++ {
-			hs[y*w+x] = s
-			s += px(x+r+1, y) - px(x-r, y)
-		}
-	}
-	out := make([]uint8, w*h)
-	for x := 0; x < w; x++ {
-		col := func(y int) int { return hs[clampI(y, 0, h-1)*w+x] }
-		s := 0
-		for y := -r; y <= r; y++ {
-			s += col(y)
-		}
-		for y := 0; y < h; y++ {
-			mean := (s + area/2) / area
-			if int(g.Pix[y*g.Stride+x])-mean <= -15 {
-				out[y*w+x] = 1
-			}
-			s += col(y+r+1) - col(y-r)
-		}
-	}
-	return out
+	return adaptiveMean(toGray(g), 31, 15)
 }
 
 // openLine erodes then dilates a 0/1 map with a k-long line along (dx,dy),
