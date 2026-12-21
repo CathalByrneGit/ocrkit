@@ -338,14 +338,14 @@ func (m *model) modelList(w, h int) []string {
 	for i := a; i < b; i++ {
 		st := m.sets[i]
 		if i == 0 || st.Kind != m.sets[i-1].Kind {
-			title := " language packs"
-			if st.Kind != "pack" {
-				title = " installed from Hugging Face"
+			title := " models (reviewed)"
+			if st.Kind != "catalogue" {
+				title = " other models (not reviewed)"
 			}
 			out = append(out, m.th.bold(m.th.muted).Render(title))
 		}
 		name := st.Name
-		if st.Kind != "pack" {
+		if st.Kind != "catalogue" {
 			name = strings.TrimPrefix(name, st.Repo+" · ")
 			if name == st.Repo {
 				name = lastParts(st.Repo, 1)
@@ -407,7 +407,12 @@ func (m *model) modelDetail(w int) []string {
 		}
 		out = append(out, lbl.Render(label)+m.link(lastParts(r.Path, 3), hub.RepoURL(r.Repo)+"/blob/"+orMain(r.Rev)+"/"+r.Path))
 	}
-	out = append(out, m.th.bold(m.th.text).Render(" "+termtext.SanitizeLine(st.Name)), " "+m.link(st.Repo, st.URL), "")
+	out = append(out, m.th.bold(m.th.text).Render(" "+termtext.SanitizeLine(st.Name)))
+	if st.Kind == "catalogue" {
+		out = append(out, lbl.Render(" reviewed: runs fully in ocrkit, checked on test pages"), "")
+	} else {
+		out = append(out, " "+m.link(st.Repo, st.URL), lbl.Render(" not reviewed: installed from search"), "")
+	}
 	switch {
 	case !st.Compatible:
 		out = append(out, lbl.Render(" status     ")+m.th.fg(m.th.danger).Render(strings.Join(st.Problems, "; ")))
@@ -417,9 +422,21 @@ func (m *model) modelDetail(w int) []string {
 		out = append(out, lbl.Render(" status     ")+m.th.fg(m.th.warning).Render("not downloaded — enter downloads and uses it"))
 	}
 	if st.Covers != "" {
-		out = append(out, lbl.Render(" covers     ")+st.Covers)
+		out = append(out, lbl.Render(" languages  ")+st.Covers)
 	}
 	out = append(out, lbl.Render(" size       ")+humanSize(st.Size))
+	if st.Kind == "catalogue" {
+		if st.Score != "" {
+			out = append(out, lbl.Render(" read right ")+st.Score)
+		}
+		if st.Note != "" {
+			out = append(out, lbl.Render(" note       ")+st.Note)
+		}
+		if last := m.lastInfo(); last != "" {
+			out = append(out, "", m.th.bold(m.th.text).Render(" Last run"), lbl.Render(" "+last))
+		}
+		return out
+	}
 	file(" recogniser ", st.Rec)
 	file(" detector   ", st.Det)
 	if st.DetNote != "" {
@@ -432,7 +449,7 @@ func (m *model) modelDetail(w int) []string {
 			out = append(out, lbl.Render(" note       ")+m.th.fg(m.th.warning).Render(p))
 		}
 	}
-	if st.Kind != "pack" {
+	if st.Kind != "catalogue" {
 		out = append(out, "", lbl.Render(" Input layout, normalisation and the CTC blank are detected when the model"),
 			lbl.Render(" loads; override them under A → model input if a model reads poorly."))
 	}
