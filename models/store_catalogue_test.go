@@ -162,3 +162,24 @@ func TestInstalledSetsSkipsTableModel(t *testing.T) {
 		t.Fatalf("table model offered as a reader: %+v", sets)
 	}
 }
+
+// A catalogue repository installed from search before the catalogue existed
+// keeps extra files (inference.json, a line finder's inference.yml): with no
+// model of its own beyond the catalogue's it is not an "other model".
+func TestOthersSkipsCatalogueRepoLeftovers(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Offline: true}
+	fakeEntry(t, s, "ppocr-v6-tiny")
+	m := s.readManifest()
+	m["PaddlePaddle/PP-OCRv6_tiny_rec_onnx"].Files = append(m["PaddlePaddle/PP-OCRv6_tiny_rec_onnx"].Files, hub.File{Path: "inference.json", Size: 108959})
+	m["PaddlePaddle/PP-OCRv6_tiny_det_onnx"].Files = append(m["PaddlePaddle/PP-OCRv6_tiny_det_onnx"].Files, hub.File{Path: "inference.yml", Size: 883})
+	// a catalogue repo with a model of its own beyond the catalogue's still counts
+	m["monkt/paddleocr-onnx"] = &Installed{Repo: "monkt/paddleocr-onnx", Files: []hub.File{{Path: "detection/v5/det.onnx", Size: 3}}}
+	s.writeManifest(m)
+	var got []string
+	for _, in := range s.Others() {
+		got = append(got, in.Repo)
+	}
+	if len(got) != 1 || got[0] != "monkt/paddleocr-onnx" {
+		t.Fatalf("Others = %v", got)
+	}
+}

@@ -3,9 +3,10 @@
 A portable OCR toolkit in one static Go binary: OCR, image or PDF to Markdown,
 plain text, JSON, schema-driven field extraction and CSV export, one document
 or a whole batch. It runs on [goonnx](https://github.com/CathalByrneGit/goonnx),
-a pure-Go ONNX runtime. Language packs for eleven script families work out of
-the box. Other text detectors and recognisers can be searched for and
-installed from Hugging Face, and [some are known to work](#known-to-work).
+a pure-Go ONNX runtime. Pick a model by name from a list of
+[reviewed models](#reviewed-models) (PaddleOCR v3, v5 and v6, eleven script
+families) and it downloads on first use. Other models can be searched for and
+installed from Hugging Face.
 Tables with wrapped cells or spanning headers can be rebuilt with
 [Pleias-OCR's table structure model](#tables).
 
@@ -16,7 +17,7 @@ ocrkit csv -what tables invoice.png   # CSV
 ocrkit tui *.png                      # terminal UI
 ocrkit serve                          # web UI on http://127.0.0.1:8080
 ocrkit md -layout pleias report.pdf   # tables rebuilt by a structure model
-ocrkit models known                   # Hugging Face models checked to read well
+ocrkit models list                    # reviewed models, ready to use by name
 ocrkit models search paddleocr        # Hugging Face search, with sizes and links
 ocrkit schema sample.pdf > s.json     # suggest a schema from a sample
 ocrkit csv -what records -schema s.json -o out.csv docs/*.pdf   # batch, one row per document
@@ -89,74 +90,78 @@ a run with a broken schema is refused with the same message.
 
 ## Models and settings
 
-You choose one model. It can be a language pack or an OCR recogniser
-installed from Hugging Face. The web UI has a single **Model** dropdown and a
-**Use** button on the Models and Hugging Face tabs; the TUI's Models screen
+You choose one model by name. Every model in ocrkit's list is **reviewed**:
+it runs fully in ocrkit, in pure Go, and was checked on test pages with this
+version. A model downloads the first time you use it (or ahead of time), and
+you never have to pick a detector, recogniser or character list. The web UI
+has a single **Model** dropdown and the Models tab; the TUI's Models screen
 uses `enter`; the CLI takes `-model`:
 
 ```sh
-ocrkit models list                      # packs and installed models, with their IDs
-ocrkit models install PaddlePaddle/PP-OCRv6_small_rec_onnx
-ocrkit md -model PaddlePaddle/PP-OCRv6_small_rec_onnx scan.png
-ocrkit models info PaddlePaddle/PP-OCRv6_small_rec_onnx    # how it is fed and read
+ocrkit models list                      # reviewed models, then other installed models
+ocrkit md -model ppocr-v6-small scan.png
+ocrkit models pull ppocr-v5-latin       # download ahead of time
+ocrkit models rm ppocr-v5-latin
 ```
 
-The language packs are PaddleOCR models (PP-OCRv3 detection, PP-OCRv5
-recognition) from [monkt/paddleocr-onnx](https://huggingface.co/monkt/paddleocr-onnx),
-pinned and checked by SHA-256:
+### Reviewed models
 
-| Pack | Scripts | Size |
-| --- | --- | --- |
-| english | English | 8 MB |
-| latin | English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Nordic, Turkish, ... | 8 MB |
-| chinese | Chinese (simplified/traditional), Japanese, English | 84 MB |
-| korean | Korean, English | 13 MB |
-| eslav | Russian, Ukrainian, Belarusian | 8 MB |
-| greek | Greek | 8 MB |
-| arabic | Arabic, Persian, Urdu | 9 MB |
-| hindi | Hindi, Marathi, Nepali | 9 MB |
-| thai | Thai | 8 MB |
-| tamil | Tamil | 9 MB |
-| telugu | Telugu | 9 MB |
-
-The size is the pack's recogniser. All packs share one 2.4 MB detector. A pack
-downloads the first time it's used, or ahead of time with
-`ocrkit models pull <pack>` or the Models tab. `ocrkit models rm <pack>`, the
-Models tab's bin icon or the TUI's `x` removes it again. The shared detector
-goes with the last pack. `make embed` compiles a pack into the binary for
-offline use.
-
-### Known to work
-
-These Hugging Face models were installed with `ocrkit models install <repo>`
-and run with ocrkit's defaults on two test invoices (29 known strings). They
-were checked in December 2026; `ocrkit models known` and the Hugging Face
-tab list them too.
-
-| Repo | Reads | Size | Read right | Notes |
+| `-model` | Model | Languages | Size | Read right |
 | --- | --- | --- | --- | --- |
-| [PaddlePaddle/PP-OCRv6_tiny_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx) | text | 4 MB | 29/29 | fastest |
-| [PaddlePaddle/PP-OCRv6_small_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx) | text | 21 MB | 29/29 | |
-| [PaddlePaddle/PP-OCRv6_medium_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx) | text | 77 MB | 29/29 | |
-| [PaddlePaddle/PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) | text | 17 MB | 29/29 | Chinese, English, Japanese |
-| [PaddlePaddle/PP-OCRv5_server_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec_onnx) | text | 85 MB | 29/29 | slow on CPU |
-| [PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx) | text | 8 MB | 29/29 | English |
-| [PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx) | text | 8 MB | 29/29 | Latin-script languages |
-| [Felix92/onnxtr-crnn-mobilenet-v3-small](https://huggingface.co/Felix92/onnxtr-crnn-mobilenet-v3-small) | text | 8 MB | 27/29 | docTR CRNN, reads word by word |
-| [Felix92/onnxtr-crnn-mobilenet-v3-large](https://huggingface.co/Felix92/onnxtr-crnn-mobilenet-v3-large) | text | 18 MB | 27/29 | docTR CRNN, reads word by word |
-| [Felix92/onnxtr-crnn-vgg16-bn](https://huggingface.co/Felix92/onnxtr-crnn-vgg16-bn) | text | 63 MB | 27/29 | docTR CRNN, slow on CPU |
-| [PaddlePaddle/PP-OCRv6_tiny_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx) | lines | 2 MB | 29/29 | detector: use with `-det` |
-| [PaddlePaddle/PP-OCRv6_small_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) | lines | 10 MB | 29/29 | detector |
-| [PaddlePaddle/PP-OCRv5_mobile_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) | lines | 5 MB | 29/29 | detector |
-| [PaddlePaddle/PP-OCRv6_medium_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx) | lines | 62 MB | 29/29 | detector |
-| [PaddlePaddle/PP-OCRv5_server_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx) | lines | 88 MB | 29/29 | detector, slow on CPU |
-| [PleIAs/Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) | tables | 16 MB | – | `rel2` only, for `-layout pleias`: see [Tables](#tables) |
+| `english` (default) | PaddleOCR v3 · English | English | 10 MB | 29/29 |
+| `latin` | PaddleOCR v3 · Latin | English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Nordic, Turkish, ... | 10 MB | 29/29 |
+| `chinese` | PaddleOCR v3 · Chinese | Chinese (simplified/traditional), Japanese, English | 87 MB | – |
+| `korean` | PaddleOCR v3 · Korean | Korean, English | 16 MB | – |
+| `eslav` | PaddleOCR v3 · East Slavic | Russian, Ukrainian, Belarusian | 10 MB | – |
+| `greek` | PaddleOCR v3 · Greek | Greek | 10 MB | – |
+| `arabic` | PaddleOCR v3 · Arabic | Arabic, Persian, Urdu | 11 MB | – |
+| `hindi` | PaddleOCR v3 · Hindi | Hindi, Marathi, Nepali | 11 MB | – |
+| `thai` | PaddleOCR v3 · Thai | Thai | 10 MB | – |
+| `tamil` | PaddleOCR v3 · Tamil | Tamil | 11 MB | – |
+| `telugu` | PaddleOCR v3 · Telugu | Telugu | 11 MB | – |
+| `ppocr-v6-tiny` | PaddleOCR v6 · Tiny | Chinese, English | 6 MB | 29/29 |
+| `ppocr-v6-small` | PaddleOCR v6 · Small | Chinese, English | 31 MB | 29/29 |
+| `ppocr-v6-medium` | PaddleOCR v6 · Medium | Chinese, English | 139 MB | 29/29 |
+| `ppocr-v5-mobile` | PaddleOCR v5 · Mobile | Chinese, English, Japanese | 22 MB | 29/29 |
+| `ppocr-v5-server` | PaddleOCR v5 · Server | Chinese, English, Japanese | 173 MB | 29/29 |
+| `ppocr-v5-english` | PaddleOCR v5 · English | English | 13 MB | 29/29 |
+| `ppocr-v5-latin` | PaddleOCR v5 · Latin | Latin-script languages | 13 MB | 29/29 |
 
-Recognisers run with the default detector, and detectors with the english
-pack's recogniser. Detectors replace the default one under **Override parts**,
-or with `-det hf:PaddlePaddle/PP-OCRv6_small_det_onnx/inference.onnx`.
+"Read right" counts strings read correctly on two test invoices (29 known
+strings, `models/testdata/review`), with ocrkit's defaults. The review pages
+are Latin script, so the other v3 languages are listed unscored. Each model's
+files are pinned to the revision that was reviewed and checked by SHA-256.
+Models sharing a file (the v3 languages share one line finder) keep it until
+the last of them is removed. `make embed` compiles the english model into the
+binary for offline use.
 
-What was tried and left out:
+**Adding a model** is a code change: an entry in `models/catalogue.go`, then
+the review test, which downloads every model and fails if one reads worse
+than its recorded score:
+
+```sh
+OCRKIT_REVIEW=1 go test ./models -run TestCatalogueReview -v -timeout 60m
+```
+
+The **Review models** GitHub workflow runs the same test by hand.
+
+### Other models
+
+Anything else on Hugging Face can be tried: search, install and use it, from
+the Hugging Face tab or the CLI. These models are **not reviewed**: they may
+not run, or read well. They are listed under "Other models", and only they
+offer **Override parts** (a different detector, recogniser or character list).
+
+```sh
+ocrkit models search paddleocr
+ocrkit models install someone/some-ocr-model
+ocrkit md -model hf:someone/some-ocr-model/rec.onnx scan.png
+ocrkit models info hf:someone/some-ocr-model/rec.onnx     # how it is fed and read
+```
+
+What was tried and left out of the reviewed list:
+- **docTR CRNN readers** (`Felix92/onnxtr-crnn-*`) read 27 of 29 strings, word
+  by word, and pair with another project's line finder.
 - **docTR detectors** (`Felix92/onnxtr-db-*`, `-fast-*`, `-linknet-*`) run but miss
   lines: 9 to 27 of 29.
 - **PP-OCRv3 English recogniser** `breezedeus/cnocr-ppocr-en_PP-OCRv3` has no € sign.
@@ -217,13 +222,8 @@ Pleias model**, or the TUI's `A` overlay, rebuilds tables with `rel2`, the
 [Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) (MIT). It predicts
 which lines share a row, a column and a cell, which are headers, and how far
 cells span. ocrkit runs it in Go on the lines its own OCR read, whichever
-model read them. Install its two files (16 MB) once:
-
-```sh
-ocrkit models install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy
-```
-
-or pick it under **Find tables** in the Hugging Face tab. On the test pages it
+model read them. Its two files (16 MB) download the first time it is used, or
+ahead of time with `ocrkit models pull pleias-tables`. On the test pages it
 adds about 0.1 s a page:
 
 ```
@@ -253,9 +253,9 @@ and files are OSC 8 links.
 
 Drop one document or a batch. Each document's fields sit beside the page they
 were read from. **All** sums up a batch and exports it. The Models tab lists
-the packs and installed models, with **Use**, download and remove. The Hugging
-Face tab starts from the models known to work, then searches, installs and
-checks the rest.
+the reviewed models, one row per family with a size or language picker, and
+**Use**, download and remove; models installed from search are listed under
+Other models. The Hugging Face tab searches, installs and checks the rest.
 
 A Svelte 5 app made from [kit-ui](https://github.com/kenn-io/kit-ui)
 components, in `web/ui`. `make web` builds it into `web/static`, which the
@@ -287,7 +287,7 @@ Or from a checkout:
 
 ```sh
 make build    # bin/ocrkit, models download on first use
-make embed    # offline binary with a language pack compiled in
+make embed    # offline binary with the english model compiled in
 make web      # rebuild the web UI
 make dist     # cross-compile for linux, darwin and windows on amd64 and arm64
 ```

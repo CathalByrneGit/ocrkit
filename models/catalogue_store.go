@@ -166,15 +166,23 @@ func (s *Store) RemoveModel(id string) error {
 }
 
 // Others lists installed repositories that hold more than catalogue files:
-// models installed from search, not reviewed.
+// models installed from search, not reviewed. In a repository catalogue
+// models use, only an ONNX model of its own counts: leftovers of an
+// earlier install (configs, graphs) don't make it an other model.
 func (s *Store) Others() []*Installed {
 	var out []*Installed
 	for _, in := range s.List() {
+		shared, extra, extraModel := false, false, false
 		for _, f := range in.Files {
-			if _, pinned := knownFiles[in.Repo+"/"+f.Path]; !pinned {
-				out = append(out, in)
-				break
+			if _, pinned := knownFiles[in.Repo+"/"+f.Path]; pinned {
+				shared = true
+			} else {
+				extra = true
+				extraModel = extraModel || strings.HasSuffix(f.Path, ".onnx")
 			}
+		}
+		if extraModel || (extra && !shared) {
+			out = append(out, in)
 		}
 	}
 	return out
