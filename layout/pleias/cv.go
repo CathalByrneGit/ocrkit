@@ -605,3 +605,33 @@ func percentileU8(pix []uint8, qs ...float64) []float64 {
 	}
 	return out
 }
+
+// rot90 is np.rot90(g, k): k quarter turns counter-clockwise.
+func rot90(g *gray, k int) *gray {
+	k = ((k % 4) + 4) % 4
+	switch k {
+	case 0:
+		out := newGray(g.W, g.H)
+		copy(out.Pix, g.Pix)
+		return out
+	case 2:
+		out := newGray(g.W, g.H)
+		for y := 0; y < g.H; y++ {
+			for x := 0; x < g.W; x++ {
+				out.Pix[y*g.W+x] = g.Pix[(g.H-1-y)*g.W+g.W-1-x]
+			}
+		}
+		return out
+	}
+	out := newGray(g.H, g.W)
+	for i := 0; i < out.H; i++ {
+		for j := 0; j < out.W; j++ {
+			if k == 1 {
+				out.Pix[i*out.W+j] = g.Pix[j*g.W+g.W-1-i]
+			} else {
+				out.Pix[i*out.W+j] = g.Pix[(g.H-1-j)*g.W+i]
+			}
+		}
+	}
+	return out
+}
