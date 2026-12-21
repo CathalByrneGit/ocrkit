@@ -22,7 +22,7 @@ func (m *Model) Tables(img image.Image, lines []ocr.Line) ([]doc.Block, error) {
 	g := Gray(img)
 	hr, vr, w, h := ruleMaps(g)
 	f, bags := featuresWith(g, ls, hr, vr, w, h)
-	o, err := m.run(f, glyphEmb(m.gemb, m.dim, bags))
+	o, err := m.run(f, glyphEmb(m.gemb, m.dim, bags), nil)
 	if err != nil {
 		return nil, err
 	}

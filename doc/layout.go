@@ -23,8 +23,11 @@ const (
 
 // Block is a logical unit of a page.
 type Block struct {
-	Type  string     `json:"type"`
-	Level int        `json:"level,omitempty"` // heading level 1-3
+	Type  string `json:"type"`
+	Level int    `json:"level,omitempty"` // heading level 1-3
+	// Kind is the element type a structure model gave the block (Pleias:
+	// title, header, footnote, field, image, ...), when there is one.
+	Kind  string     `json:"kind,omitempty"`
 	Text  string     `json:"text,omitempty"`
 	Items []string   `json:"items,omitempty"` // list items
 	Rows  [][]string `json:"rows,omitempty"`  // table cells, first row = header

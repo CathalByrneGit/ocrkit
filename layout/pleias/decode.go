@@ -10,6 +10,9 @@ type outputs struct {
 	Same, Cell, Row, Col [][]float32 // [n][n] logits
 	Cls                  [][]float32 // [n][25]
 	CSpan, RSpan         [][]float32 // [n][3], [n][2]
+	Succ                 [][]float32 // [n][n+1] logits; column n ends a chain
+	Start                []float32   // [n] logits
+	Before               [][]float32 // [n][n] logits: i reads before j
 }
 
 // tableIn is one table element and its groups, keyed by line position.

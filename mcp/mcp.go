@@ -49,7 +49,7 @@ func obj(props map[string]any, required ...string) map[string]any {
 
 var (
 	pathProp     = map[string]any{"type": "string", "description": "Path to an image (PNG, JPEG, TIFF, BMP, WebP) or PDF on this machine"}
-	langProp     = map[string]any{"type": "string", "description": "OCR model: a language pack (english, latin, chinese, ...) or an installed model id from list_models (default english)"}
+	langProp     = map[string]any{"type": "string", "description": "OCR model id from list_models (default english); reviewed models first, e.g. english, latin, ppocr-v6-small"}
 	presetProp   = map[string]any{"type": "string", "enum": []string{"fast", "balanced", "accurate"}, "description": "Speed/accuracy preset (default balanced)"}
 	settingsProp = map[string]any{"type": "object", "description": "Optional overrides: max_side, thresh, box_thresh, unclip_ratio, min_confidence, dpi, review_below"}
 )
@@ -61,7 +61,7 @@ var tools = []tool{
 		InputSchema: obj(map[string]any{"path": pathProp, "schema": map[string]any{"type": "object", "description": `Fields to extract, nested to any depth: {"total": "money", "bill_to": {"name": "string", "email": "email"}, "lines": {"type": "array", "items": {"sku": "string", "qty": "integer"}}}, {"fields": {...}} with types and labels, or a JSON Schema with properties, items and $ref/$defs (as Pydantic or Zod emit). Types: string, number, integer, money, date, email, phone, url, boolean, object (a section such as "Bill to"), array (table rows, or a list when items is a scalar type). Sources are keyed by dotted path, e.g. bill_to.email.`}, "model": langProp, "preset": presetProp, "settings": settingsProp}, "path")},
 	{Name: "suggest_schema", Description: "Propose an extraction schema from a sample document's key/value pairs, sections (as nested objects) and tables, to edit and pass to extract_fields.",
 		InputSchema: obj(map[string]any{"path": pathProp, "model": langProp}, "path")},
-	{Name: "list_models", Description: "List OCR models to pass as model: language packs, and recognition models installed from Hugging Face (each paired with its detector and character list).",
+	{Name: "list_models", Description: "List OCR models to pass as model: reviewed models (reviewed: true; family, variant, languages, score, ready = downloaded), then models installed from Hugging Face (reviewed: false).",
 		InputSchema: obj(map[string]any{})},
 }
 

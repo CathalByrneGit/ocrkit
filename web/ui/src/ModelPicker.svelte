@@ -23,14 +23,14 @@
   const tail = (ref: string, n = 2) => ref.replace(/^hf:/, "").split("/").slice(-n).join("/");
   // Short labels: the menu is as narrow as the rail. Downloaded state is the dot.
   function label(s: ModelSet): string {
-    if (s.kind === "pack") return s.ready ? `${s.name} · ${s.covers}` : `${s.name} (${mb(s.size)} download) · ${s.covers}`;
-    return `${s.name.split("/").pop()} · Hugging Face${s.compatible ? "" : ", unsupported"}`;
+    if (s.kind === "catalogue") return s.ready ? `${s.name} · ${s.covers}` : `${s.name} (${mb(s.size)} download) · ${s.covers}`;
+    return `${s.name.split("/").pop()} · not reviewed${s.compatible ? "" : ", unsupported"}`;
   }
   const options = $derived(
     sets.map((s) => ({
       value: s.id,
       label: label(s),
-      triggerLabel: s.kind === "pack" ? s.name : s.name.split("/").pop()!,
+      triggerLabel: s.kind === "catalogue" ? s.name : s.name.split("/").pop()!,
       disabled: !s.compatible,
       indicator: !s.compatible
         ? { tone: "danger" as const, title: (s.problems ?? []).join("; ") }
@@ -64,10 +64,10 @@
   <div class="row">
     <span class="muted label">Model</span>
     <span class="spacer"></span>
-    {#if current?.url}<a class="muted link" href={current.url} target="_blank" rel="noreferrer">{current.repo}</a>{/if}
+    {#if current?.url && current.kind === "installed"}<a class="muted link" href={current.url} target="_blank" rel="noreferrer">{current.repo}</a>{/if}
   </div>
-  <SelectDropdown class="full" value={model} {options} onchange={(v) => (model = v)} title="OCR model: a language pack, or a model installed from Hugging Face" />
-  {#if current && current.kind !== "pack"}
+  <SelectDropdown class="full" value={model} {options} onchange={(v) => (model = v)} title="OCR model: reviewed models first, then models installed from search (not reviewed)" />
+  {#if current && current.kind !== "catalogue"}
     <p class="muted hint">
       {current.det_note}{current.dict ? ` · characters from ${tail(current.dict, 1)}` : current.config ? ` · characters from ${tail(current.config, 1)}` : " · characters from the model's metadata"}.
       Input layout, scaling and the CTC blank are detected when it loads.
@@ -75,6 +75,7 @@
     {#each current.problems ?? [] as p}<p class="warn hint">{p}</p>{/each}
   {/if}
 
+  {#if current?.kind === "installed" || det || rec || dict}
   <Disclosure bind:open={overrides} title="Override parts">
     {#snippet meta()}<span class="muted hint">{det || rec || dict ? "custom" : "optional"}</span>{/snippet}
     <div class="slots">
@@ -87,6 +88,7 @@
     </div>
     <p class="muted hint">Swap one part, e.g. a different detector, or the character list for a model that ships without one.</p>
   </Disclosure>
+  {/if}
 
 </div>
 

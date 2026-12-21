@@ -1,0 +1,23 @@
+name: Review models
+
+# Downloads every catalogue model (about 1 GB) and checks each still reads
+# the review pages as well as its recorded score. Run by hand after adding
+# or changing an entry.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: review
+        env:
+          OCRKIT_REVIEW: "1"
+        run: go test ./models -run TestCatalogueReview -v -timeout 60m

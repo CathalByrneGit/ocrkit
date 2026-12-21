@@ -124,7 +124,7 @@ func TestRel2MatchesReference(t *testing.T) {
 				ge[i][k] = float32(v)
 			}
 		}
-		o, err := m.run(f, ge)
+		o, err := m.run(f, ge, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

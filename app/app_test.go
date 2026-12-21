@@ -25,7 +25,7 @@ func TestProcessPleiasMissingModel(t *testing.T) {
 		Settings: &Settings{Layout: "pleias"},
 		Progress: func(int, int) { pages++ },
 	})
-	if err == nil || !strings.Contains(err.Error(), "ocrkit models install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy") {
+	if err == nil || !strings.Contains(err.Error(), "ocrkit models pull pleias-tables") {
 		t.Fatalf("got %v", err)
 	}
 	if pages != 0 {

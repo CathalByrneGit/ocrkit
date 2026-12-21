@@ -71,7 +71,6 @@ export interface ProcessResult {
   record: unknown;
 }
 
-export interface Pack { Name: string; Covers: string; Status: string; SizeMB: number }
 export interface HubFile { path: string; size: number; sha256?: string }
 export interface ModelCheck { path: string; compatible: boolean; unsupported?: string[] }
 export interface Installed { repo: string; revision: string; files: HubFile[]; models: ModelCheck[] | null }
@@ -87,7 +86,13 @@ export interface Choice {
 export interface ModelSet {
   id: string;
   name: string;
-  kind: "pack" | "installed";
+  /** catalogue: reviewed, runs fully in ocrkit; installed: from search, not reviewed */
+  kind: "catalogue" | "installed";
+  family?: string;
+  variant?: string;
+  score?: string;
+  note?: string;
+  reviewed: boolean;
   repo?: string;
   url?: string;
   covers?: string;
@@ -108,10 +113,12 @@ export interface ModelInfo {
     words: boolean; softmax: boolean; resize: string; calibrated?: string;
   };
 }
-export interface KnownModel { repo: string; kind: "recognizer" | "detector" | "layout"; size_mb: number; score: string; note?: string; patterns?: string[] }
 export interface ModelsResponse {
-  packs: Pack[]; installed: Installed[] | null; choices: Choice[] | null; sets: ModelSet[] | null; dir: string;
-  known: KnownModel[] | null; known_checked: string;
+  sets: ModelSet[] | null;
+  /** installs from search (repositories holding more than catalogue files) */
+  others: Installed[] | null;
+  choices: Choice[] | null;
+  dir: string;
 }
 
 export interface HubModel {
@@ -150,18 +157,19 @@ export function compact(n: number): string {
   return new Intl.NumberFormat(undefined, { notation: "compact" }).format(n);
 }
 
-/** Repo-relative paths the language packs use, per repo: these files are
- * the packs' own, not something the user installed. */
-export function packFiles(m: ModelsResponse | null): Map<string, Set<string>> {
+/** Repo-relative paths catalogue models use, per repo: these files are
+ * the catalogue's own, not something the user installed. */
+export function catalogueFiles(m: ModelsResponse | null): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const s of m?.sets ?? []) {
-    if (s.kind !== "pack" || !s.repo) continue;
-    const own = out.get(s.repo) ?? new Set<string>();
-    for (const ref of [s.det, s.rec, s.dict]) {
-      const pre = `hf:${s.repo}/`;
-      if (ref?.startsWith(pre)) own.add(ref.slice(pre.length));
+    if (s.kind !== "catalogue") continue;
+    for (const ref of [s.det, s.rec, s.dict, s.config]) {
+      const m = ref?.match(/^hf:([^/]+\/[^/@]+)(?:@[^/]+)?\/(.+)$/);
+      if (!m) continue;
+      const own = out.get(m[1]) ?? new Set<string>();
+      own.add(m[2]);
+      out.set(m[1], own);
     }
-    out.set(s.repo, own);
   }
   return out;
 }

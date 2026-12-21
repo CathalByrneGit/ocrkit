@@ -19,7 +19,12 @@ import (
 type Set struct {
 	ID         string   `json:"id"`   // pass as Spec.Model
 	Name       string   `json:"name"` // for display
-	Kind       string   `json:"kind"` // "pack" or "installed"
+	Kind       string   `json:"kind"` // "catalogue" (reviewed) or "installed" (from search)
+	Family     string   `json:"family,omitempty"`
+	Variant    string   `json:"variant,omitempty"`
+	Score      string   `json:"score,omitempty"`
+	Note       string   `json:"note,omitempty"`
+	Reviewed   bool     `json:"reviewed"`
 	Repo       string   `json:"repo,omitempty"`
 	URL        string   `json:"url,omitempty"`
 	Covers     string   `json:"covers,omitempty"`
@@ -34,16 +39,15 @@ type Set struct {
 	Problems   []string `json:"problems,omitempty"`
 }
 
-// Sets lists language packs, then installed recognition models.
+// Sets lists catalogue models (reviewed), then installed recognition
+// models (from search, not reviewed).
 func (s *Store) Sets() []Set {
 	var out []Set
-	for _, p := range Packs() {
-		ok, _ := s.PackStatus(p.Name)
-		out = append(out, Set{
-			ID: p.Name, Name: p.Name, Kind: "pack", Repo: packRepo, URL: hub.RepoURL(packRepo), Covers: p.Covers,
-			Det: p.det().String(), Rec: p.rec().String(), Dict: p.dict().String(),
-			Size: knownFiles[packRepo+"/"+p.rec().Path].Size, Ready: ok, Compatible: true,
-		})
+	for _, e := range Catalogue() {
+		st := entrySet(e)
+		st.URL = hub.RepoURL(st.Repo)
+		st.Ready, _ = s.ModelReady(e.ID)
+		out = append(out, st)
 	}
 	for _, in := range s.List() {
 		out = append(out, installedSets(in)...)
@@ -134,10 +138,8 @@ func installedSets(in *Installed) []Set {
 	}
 	var out []Set
 	for _, r := range recs {
-		if in.Repo == packRepo {
-			if _, isPack := packs[path.Base(path.Dir(r.Path))]; isPack {
-				continue // already offered as a language pack
-			}
+		if catalogueRec(in.Repo, r.Path) {
+			continue // offered as a catalogue model
 		}
 		ref := func(p string) string { return Ref{Repo: in.Repo, Path: p}.String() }
 		st := Set{ID: ref(r.Path), Kind: "installed", Repo: in.Repo, URL: hub.RepoURL(in.Repo), Rec: ref(r.Path), Size: r.Size, Ready: true}
@@ -272,14 +274,21 @@ func (s *Store) Resolve(sp Spec) (Resolved, error) {
 		model = "english"
 	}
 	set, ok := Set{}, false
-	if p, isPack := packs[model]; isPack {
-		set, ok = Set{ID: p.Name, Det: p.det().String(), Rec: p.rec().String(), Dict: p.dict().String()}, true
-	} else {
-		set, ok = s.FindSet(model)
+	if e, inCatalogue := LookupEntry(model); inCatalogue {
+		set, ok = entrySet(e), true
+	} else if set, ok = s.FindSet(model); !ok {
+		// a catalogue reader named by its file (from 'models install' or the
+		// old known-models list): it is that catalogue model
+		for _, e := range Catalogue() {
+			if e.Rec.String() == model {
+				set, ok = entrySet(e), true
+				break
+			}
+		}
 	}
 	if !ok {
 		if sp.Rec == "" {
-			return r, fmt.Errorf("unknown model %q: use a language pack (`ocrkit models list`) or an installed model (`ocrkit models sets`)", model)
+			return r, fmt.Errorf("unknown model %q: use a model from `ocrkit models list`", model)
 		}
 		set = Set{Det: Ref{Repo: packRepo, Path: packDet}.String()}
 	}

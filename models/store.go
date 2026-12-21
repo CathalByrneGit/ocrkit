@@ -117,7 +117,7 @@ func (s *Store) Fetch(ref Ref) ([]byte, error) {
 	rev := ref.Rev
 	f := hub.File{Path: ref.Path}
 	if hasKnown && rev == "" {
-		rev, f = packRevision, known
+		rev, f = known.Rev, known.File
 	} else {
 		sha, files, err := hub.RepoInfo(ref.Repo, rev)
 		if err != nil {
@@ -323,84 +323,12 @@ func (s *Store) Remove(repo string) error {
 	return s.writeManifest(m)
 }
 
-// RemovePack deletes a downloaded language pack's files. The detector is
-// shared by every pack, so it goes only with the last pack that uses it.
-// Files compiled into the binary stay; other files installed from the
-// pack repository are untouched.
+// RemovePack deletes a downloaded language pack (see RemoveModel).
 func (s *Store) RemovePack(name string) error {
-	p, ok := packs[name]
-	if !ok {
+	if _, isPack := packs[name]; !isPack {
 		return fmt.Errorf("unknown language pack %q", name)
 	}
-	cached := func(r Ref) bool {
-		_, err := os.Stat(s.cachePath(r.Repo, r.Path))
-		return err == nil
-	}
-	drop := map[string]bool{}
-	for _, r := range []Ref{p.rec(), p.dict()} {
-		if cached(r) {
-			drop[r.Path] = true
-		}
-	}
-	if len(drop) == 0 {
-		if _, emb := embedded(p.rec().Repo + "/" + p.rec().Path); emb {
-			return fmt.Errorf("%s is built into this binary", name)
-		}
-		return fmt.Errorf("%s is not downloaded", name)
-	}
-	shared := false
-	for _, o := range packs {
-		if o.Name != name && cached(o.rec()) {
-			shared = true
-		}
-	}
-	if !shared && cached(p.det()) {
-		drop[p.det().Path] = true
-	}
-
-	// Engines built from these files hold their bytes: drop them first.
-	// (Take s.mu before manifestMu, the order Engine → Fetch uses.)
-	s.mu.Lock()
-	s.engines = nil
-	s.mu.Unlock()
-
-	manifestMu.Lock()
-	defer manifestMu.Unlock()
-	for rel := range drop {
-		cp := s.cachePath(packRepo, rel)
-		if err := os.Remove(cp); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		// tidy now-empty directories up to the repo root
-		root := filepath.Join(s.dir(), "hub", filepath.FromSlash(packRepo))
-		for d := filepath.Dir(cp); d != root && strings.HasPrefix(d, root); d = filepath.Dir(d) {
-			if os.Remove(d) != nil {
-				break
-			}
-		}
-	}
-	m := s.readManifest()
-	if in := m[packRepo]; in != nil {
-		files := in.Files[:0]
-		for _, f := range in.Files {
-			if !drop[f.Path] {
-				files = append(files, f)
-			}
-		}
-		in.Files = files
-		checks := in.Models[:0]
-		for _, c := range in.Models {
-			if !drop[c.Path] {
-				checks = append(checks, c)
-			}
-		}
-		in.Models = checks
-		if len(in.Files) == 0 {
-			delete(m, packRepo)
-			os.Remove(filepath.Join(s.dir(), "hub", filepath.FromSlash(packRepo)))
-		}
-	}
-	return s.writeManifest(m)
+	return s.RemoveModel(name)
 }
 
 // ---- engines ----
@@ -436,6 +364,11 @@ func (s *Store) Engine(sp Spec) (*ocr.Engine, error) {
 	r, err := s.Resolve(sp)
 	if err != nil {
 		return nil, err
+	}
+	if e, inCatalogue := LookupEntry(r.Set); inCatalogue && s.Offline {
+		if ok, _ := s.ModelReady(e.ID); !ok {
+			return nil, fmt.Errorf("%s is not downloaded (offline mode): run ocrkit models pull %s", e.Name(), e.ID)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -473,26 +406,10 @@ func (s *Store) Engine(sp Spec) (*ocr.Engine, error) {
 
 // PackStatus reports whether a built-in pack is available locally.
 func (s *Store) PackStatus(lang string) (ok bool, where string) {
-	p, exists := packs[lang]
-	if !exists {
+	if _, isPack := packs[lang]; !isPack {
 		return false, ""
 	}
-	where = "cache"
-	allEmbedded := true
-	for _, r := range []Ref{p.det(), p.rec(), p.dict()} {
-		if _, emb := embedded(r.Repo + "/" + r.Path); emb {
-			continue
-		}
-		allEmbedded = false
-		st, err := os.Stat(s.cachePath(r.Repo, r.Path))
-		if err != nil || st.Size() != knownFiles[r.Repo+"/"+r.Path].Size {
-			return false, ""
-		}
-	}
-	if allEmbedded {
-		where = "embedded"
-	}
-	return true, where
+	return s.ModelReady(lang)
 }
 
 // MatchesDefault reports whether Install would fetch p by default.

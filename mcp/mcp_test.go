@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -37,5 +38,31 @@ func TestProtocol(t *testing.T) {
 	}
 	if !strings.Contains(lines[3], `"code":-32601`) {
 		t.Errorf("unknown method: %s", lines[3])
+	}
+}
+
+func TestListModelsReviewed(t *testing.T) {
+	store := &models.Store{Dir: t.TempDir(), Offline: true}
+	out, err := call(store, "list_models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Models []struct {
+			ID       string `json:"id"`
+			Family   string `json:"family"`
+			Reviewed bool   `json:"reviewed"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Models) == 0 || got.Models[0].ID != "english" || !got.Models[0].Reviewed || got.Models[0].Family != "PaddleOCR v3" {
+		t.Fatalf("models[0] = %+v", got.Models)
+	}
+	for _, tl := range tools {
+		if tl.Name == "parse_document" && !strings.Contains(fmt.Sprint(tl.InputSchema), "reviewed models first") {
+			t.Error("model property does not describe catalogue ids")
+		}
 	}
 }

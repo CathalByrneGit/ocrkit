@@ -247,7 +247,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errMsg = msg.err.Error()
 		} else {
 			m.modelID = msg.name
-			m.status = msg.name + " is ready and selected"
+			name := msg.name
+			if e, ok := models.LookupEntry(msg.name); ok {
+				name = e.Name()
+			}
+			m.status = name + " is ready and selected"
 		}
 		return m, nil
 	case searchDoneMsg:
@@ -518,11 +522,11 @@ func (m *model) keyModels(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		st := m.sets[m.modelSel]
-		if st.Kind != "pack" || !st.Ready {
-			m.status = "x removes a downloaded language pack; installed repos: ocrkit models rm <owner/repo>"
+		if st.Kind != "catalogue" || !st.Ready {
+			m.status = "x removes a downloaded model; installed repos: ocrkit models rm <owner/repo>"
 			return m, nil
 		}
-		if err := m.store.RemovePack(st.ID); err != nil {
+		if err := m.store.RemoveModel(st.ID); err != nil {
 			m.errMsg = err.Error()
 			return m, nil
 		}
@@ -546,19 +550,13 @@ func (m *model) keyModels(key string) (tea.Model, tea.Cmd) {
 		if m.busy != "" {
 			return m, nil
 		}
-		// a language pack that is not downloaded yet: fetch, then use it
-		p, ok := models.LookupPack(st.ID)
-		if !ok {
+		// a reviewed model that is not downloaded yet: fetch, then use it
+		if st.Kind != "catalogue" {
 			return m, nil
 		}
-		m.busy = fmt.Sprintf("downloading %s (%.0f MB)", p.Name, p.SizeMB())
+		m.busy = fmt.Sprintf("downloading %s (%s)", st.Name, humanSize(st.Size))
 		return m, tea.Batch(m.spin.Tick, func() tea.Msg {
-			for _, r := range p.Files() {
-				if _, err := m.store.Fetch(r); err != nil {
-					return pullDoneMsg{p.Name, err}
-				}
-			}
-			return pullDoneMsg{p.Name, nil}
+			return pullDoneMsg{st.ID, m.store.PullModel(st.ID)}
 		})
 	}
 	return m, nil
@@ -689,7 +687,7 @@ var knobs = []knob{
 	{label: "CTC blank", help: "model output: which class means \"no character\" (auto: probed)", gets: func(s *app.Settings) *string { return &s.Blank }, opts: app.AdapterChoices["blank"]},
 	{label: "Det normalisation", help: "model input: pixel scaling for the detector", gets: func(s *app.Settings) *string { return &s.DetNorm }, opts: app.AdapterChoices["det_norm"]},
 	{label: "Det colour", help: "model input: channel order the detector expects", gets: func(s *app.Settings) *string { return &s.DetColor }, opts: app.AdapterChoices["det_color"]},
-	{label: "Tables", help: "pleias: rebuild tables with Pleias-OCR's structure model (install PleIAs/Pleias-OCR -p rel2.onnx -p rel2_gemb.npy)", gets: func(s *app.Settings) *string { return &s.Layout }, opts: app.LayoutChoices},
+	{label: "Tables", help: "pleias: rebuild tables with Pleias-OCR's structure model (16 MB, downloads on first use)", gets: func(s *app.Settings) *string { return &s.Layout }, opts: app.LayoutChoices},
 }
 
 // unset names a choice's empty value: "auto", or the first option.

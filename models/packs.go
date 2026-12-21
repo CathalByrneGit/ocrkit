@@ -31,17 +31,28 @@ func (p Pack) Files() []Ref { return []Ref{p.det(), p.rec(), p.dict()} }
 
 var packs = map[string]Pack{}
 
-// size + sha256 of pinned files, keyed by repo/path
-var knownFiles = map[string]hub.File{}
+// pinned is a file fixed at one revision, with its size and SHA-256.
+type pinned struct {
+	Rev string
+	hub.File
+}
 
-func init() {
+// pinned files (packs, catalogue entries, table model), keyed by repo/path
+var knownFiles = map[string]pinned{}
+
+func pin(repo, rev, path string, size int64, sha string) Ref {
+	knownFiles[repo+"/"+path] = pinned{rev, hub.File{Path: path, Size: size, SHA256: sha}}
+	return Ref{Repo: repo, Path: path}
+}
+
+func initPacks() {
 	add := func(name, covers string, recSize int64, recSHA string, dictSize int64) {
 		packs[name] = Pack{name, covers}
 		p := packs[name]
-		knownFiles[packRepo+"/"+p.rec().Path] = hub.File{Path: p.rec().Path, Size: recSize, SHA256: recSHA}
-		knownFiles[packRepo+"/"+p.dict().Path] = hub.File{Path: p.dict().Path, Size: dictSize}
+		pin(packRepo, packRevision, p.rec().Path, recSize, recSHA)
+		pin(packRepo, packRevision, p.dict().Path, dictSize, "")
 	}
-	knownFiles[packRepo+"/"+packDet] = hub.File{Path: packDet, Size: 2429873, SHA256: "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935"}
+	pin(packRepo, packRevision, packDet, 2429873, "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935")
 	add("english", "English", 7830888, "4e16deb22c4da6468bdca539b2cd3c8687825538b67109177c47d359ab994cd7", 1416)
 	add("latin", "English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Nordic, Turkish, ...", 7862832, "614ffc2d6d3902d360fad7f1b0dd455ee45e877069d14c4e51a99dc4ef144409", 1634)
 	add("chinese", "Chinese (simplified/traditional), Japanese, English", 84468836, "26fa4f47060f58e25962b9af6beaee05c8182b90e026c4ecc6db165d9dfdc38a", 74012)

@@ -1,0 +1,16 @@
+ocrkit
+Copyright (c) 2026 Cathal Byrne. Licensed under the MIT License (see LICENSE).
+
+Third-party code
+
+layout/pleias ports the table structure pipeline of Pleias-OCR
+(https://huggingface.co/PleIAs/Pleias-OCR): pleias_ocr/layout.py,
+pleias_ocr/rec.py and pleias_ocr/_vendor/tablefmt.py. Pleias-OCR is
+published under the MIT License by PleIAs. Its model files are not part of
+this repository; they are downloaded from Hugging Face when installed.
+
+OCR, layout and table models are downloaded from Hugging Face under their
+own licences; see each model's repository.
+
+The engine test pages in layout/pleias/testdata/engine are derived from the
+sample pages in Pleias-OCR's samples/ directory (MIT licence, (c) PleIAs).

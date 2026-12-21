@@ -88,7 +88,7 @@
   const stale = $derived(!busy && docs.some((d) => d.result && d.key !== runKey));
 
   const currentSet = $derived(models?.sets?.find((s) => s.id === model));
-  const willDownload = $derived(currentSet?.kind === "pack" && !currentSet.ready);
+  const willDownload = $derived(currentSet?.kind === "catalogue" && !currentSet.ready);
 
   const output = $derived.by(() => {
     if (!result || format === "batch") return "";
@@ -250,7 +250,7 @@
         d.key = key; // retried only when something changes, or on "again"
       }
       batchDone++;
-      if (batchDone === 1) onmodels(); // a first run may have downloaded a language pack
+      if (batchDone === 1) onmodels(); // a first run may have downloaded the model
     }
     busy = false;
     batchTotal = batchDone = 0;

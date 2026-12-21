@@ -1,0 +1,4 @@
+{
+  "invoice.png": ["INV-2026-0042", "12/03/2026", "01/02/2027", "Acme Widgets Ltd", "12 Harbour Road, Dublin", "accounts@acme.example", "Steel bracket", "Hinge set", "€120.00", "€45.50", "€165.50", "€38.07", "€203.57", "Total Due"],
+  "nested.png": ["INV-2026-118", "04/11/2026", "Northwind Supplies Ltd", "sales@northwind.example", "Acme Ltd", "1 Main Street", "Dublin D02 X285", "billing@acme.example", "Beta Warehousing", "9 Dock Road", "Cork T12 AB34", "+353 21 555 0101", "Wall anchor pack", "$125.50", "$183.40"]
+}

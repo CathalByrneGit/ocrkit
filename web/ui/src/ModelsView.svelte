@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Button, Card, Chip, CopyValue, Disclosure, EmptyState, IconButton, Notice, Table, TableHeaderCell } from "@kenn-io/kit-ui";
-  import { ArrowRight, Check, Download, ExternalLink, Search, Trash2 } from "@lucide/svelte";
-  import type { Info, Installed, ModelsResponse } from "./api";
-  import { api, mb, packFiles, postJSON, roleName } from "./api";
+  import { Button, Card, Chip, CopyValue, Disclosure, EmptyState, IconButton, Notice, SelectDropdown, Table, TableHeaderCell } from "@kenn-io/kit-ui";
+  import { Check, Download, ExternalLink, Search, Trash2 } from "@lucide/svelte";
+  import type { Info, Installed, ModelSet, ModelsResponse } from "./api";
+  import { api, catalogueFiles, mb, postJSON, roleName } from "./api";
 
   interface Props {
     models: ModelsResponse | null;
@@ -19,23 +19,43 @@
   let removing = $state<string | null>(null);
   let error = $state("");
   const hub = $derived(info?.hub_url ?? "https://huggingface.co");
-  const packRepo = "monkt/paddleocr-onnx";
 
-  // The pack repository is the packs' cache: only files the user added
-  // there on top of the packs count as installed.
-  const owned = $derived(packFiles(models));
-  const installed = $derived(
-    (models?.installed ?? [])
+  const sets = $derived(models?.sets ?? []);
+  const catalogue = $derived(sets.filter((s) => s.kind === "catalogue"));
+  // One row per family, in catalogue order.
+  const families = $derived(
+    catalogue.reduce<{ name: string; variants: ModelSet[] }[]>((acc, s) => {
+      const f = acc.find((x) => x.name === s.family);
+      if (f) f.variants.push(s);
+      else acc.push({ name: s.family ?? s.name, variants: [s] });
+      return acc;
+    }, []),
+  );
+  // The variant shown per family: picked here, else in use, else downloaded, else first.
+  let picked = $state<Record<string, string>>({});
+  function shown(f: { name: string; variants: ModelSet[] }): ModelSet {
+    return (
+      f.variants.find((v) => v.id === picked[f.name]) ??
+      f.variants.find((v) => v.id === model) ??
+      f.variants.find((v) => v.ready) ??
+      f.variants[0]
+    );
+  }
+  const scored = (s: ModelSet) => (s.score && /^\d+\/\d+$/.test(s.score) ? s.score : "");
+
+  // Installs from search: only files the user added on top of catalogue files count.
+  const owned = $derived(catalogueFiles(models));
+  const others = $derived(
+    (models?.others ?? [])
       .map((inst) => ({ ...inst, files: inst.files.filter((f) => !owned.get(inst.repo)?.has(f.path)) }))
       .filter((inst) => inst.files.length),
   );
-  const sets = $derived(models?.sets ?? []);
 
-  async function pull(lang: string) {
-    pulling = lang;
+  async function pull(s: ModelSet) {
+    pulling = s.id;
     error = "";
     try {
-      await postJSON("/api/models/pull", { lang });
+      await postJSON("/api/models/pull", { id: s.id });
       onchange();
     } catch (e) {
       error = (e as Error).message;
@@ -45,13 +65,12 @@
   }
 
   let dropping = $state<string | null>(null);
-  async function dropPack(lang: string) {
-    const shared = (models?.packs ?? []).filter((p) => p.Status === "cache").length === 1 ? " and the text detector all packs share" : "";
-    if (!confirm(`Remove the ${lang} pack${shared} from this computer? It downloads again the next time you use it.`)) return;
-    dropping = lang;
+  async function drop(s: ModelSet) {
+    if (!confirm(`Remove ${s.name} from this computer? It downloads again the next time you use it.`)) return;
+    dropping = s.id;
     error = "";
     try {
-      await api(`/api/models/pack?lang=${encodeURIComponent(lang)}`, { method: "DELETE" });
+      await api(`/api/models/catalogue?id=${encodeURIComponent(s.id)}`, { method: "DELETE" });
       onchange();
     } catch (e) {
       error = (e as Error).message;
@@ -61,8 +80,8 @@
   }
 
   async function remove(repo: string) {
-    const packs = repo === packRepo ? "\n\nThis repository also holds the downloaded language packs, so they go too; they download again when next used." : "";
-    if (!confirm(`Remove ${repo} and its files from this computer?${packs}`)) return;
+    const shared = owned.has(repo) ? "\n\nThis repository also holds files of reviewed models, so they go too; they download again when next used." : "";
+    if (!confirm(`Remove ${repo} and its files from this computer?${shared}`)) return;
     removing = repo;
     error = "";
     try {
@@ -76,61 +95,82 @@
   }
 
   const tail = (ref?: string) => (ref ?? "").split("/").pop();
+  const part = (ref?: string) => (ref ?? "").replace(/^hf:/, "");
   const size = (inst: Installed) => inst.files.reduce((n, f) => n + f.size, 0);
 </script>
 
 <div class="grid">
-  <Card level="raised" title="Language packs" meta="PaddleOCR detection + recognition">
+  <Card level="raised" title="Models" meta="reviewed">
     {#if error}<Notice tone="error" variant="inline" message={error} />{/if}
-    <p class="muted lead">Each pack reads a family of scripts. A pack downloads the first time you run it, or ahead of time from here, and can be removed again.</p>
+    <p class="muted lead">Each model runs fully in ocrkit and was checked on test pages. It downloads the first time you use it, or ahead of time from here.</p>
     <Table scroll="page">
       {#snippet header()}
-        <TableHeaderCell label="Pack" /><TableHeaderCell label="Scripts" fill /><TableHeaderCell label="Size" numeric class="size-col" /><TableHeaderCell label="" />
+        <TableHeaderCell label="Model" /><TableHeaderCell label="Languages" fill /><TableHeaderCell label="Size" numeric class="size-col" /><TableHeaderCell label="" />
       {/snippet}
-      {#each models?.packs ?? [] as p}
-        {@const current = model === p.Name}
+      {#each families as f (f.name)}
+        {@const s = shown(f)}
+        {@const current = f.variants.some((v) => v.id === model)}
         <tr class={[current && "current"]}>
-          <td class="name"><strong>{p.Name}</strong>{#if p.Status}<span class="here narrow" title="Downloaded"><Check size={13} aria-label="downloaded" /></span>{/if}</td>
-          <td class="muted">{p.Covers}</td>
+          <td class="name">
+            <strong>{f.name}</strong>
+            {#if f.variants.length > 1}
+              <SelectDropdown value={s.id} title="{f.name}: size or language"
+                options={f.variants.map((v) => ({ value: v.id, label: v.variant ?? v.name, indicator: v.ready ? { tone: "success" as const, title: "downloaded" } : undefined }))}
+                onchange={(v) => (picked = { ...picked, [f.name]: v })} />
+            {/if}
+            {#if s.ready}<span class="here narrow" title="Downloaded"><Check size={13} aria-label="downloaded" /></span>{/if}
+          </td>
+          <td class="muted">
+            {s.covers}{#if s.note}<span class="note">&nbsp;· {s.note}</span>{/if}
+            {#if scored(s)}<span class="score" title="Strings read right on the review pages">{scored(s)}</span>{/if}
+            <details class="details">
+              <summary>Details</summary>
+              <ul class="files">
+                {#each [s.det, s.rec, s.dict || s.config].filter(Boolean) as ref}<li><code>{part(ref)}</code></li>{/each}
+              </ul>
+            </details>
+          </td>
           <td class="num size-col">
-            {#if p.Status}<span class="here" title="Downloaded: {p.Status}"><Check size={13} aria-hidden="true" /> {p.SizeMB.toFixed(0)} MB</span>
-            {:else}<span class="muted">{p.SizeMB.toFixed(0)} MB</span>{/if}
+            {#if s.ready}<span class="here" title="Downloaded"><Check size={13} aria-hidden="true" /> {mb(s.size)}</span>
+            {:else}<span class="muted">{mb(s.size)}</span>{/if}
           </td>
           <td class="act"><span class="acts">
             <span class="slot">
-              {#if p.Status === "cache"}
-                <IconButton size="sm" tone="danger" ariaLabel="Remove the downloaded {p.Name} pack" disabled={dropping !== null} onclick={() => dropPack(p.Name)}>
-                  {#if dropping === p.Name}<span class="spin" aria-hidden="true"></span>{:else}<Trash2 size={14} />{/if}
+              {#if s.ready}
+                <IconButton size="sm" tone="danger" ariaLabel="Remove {s.name}" disabled={dropping !== null} onclick={() => drop(s)}>
+                  {#if dropping === s.id}<span class="spin" aria-hidden="true"></span>{:else}<Trash2 size={14} />{/if}
                 </IconButton>
-              {:else if !p.Status}
-                <IconButton size="sm" ariaLabel="Download {p.Name} now ({p.SizeMB.toFixed(0)} MB)" disabled={pulling !== null && pulling !== p.Name} onclick={() => pull(p.Name)}>
-                  {#if pulling === p.Name}<span class="spin" aria-hidden="true"></span>{:else}<Download size={14} />{/if}
+              {:else}
+                <IconButton size="sm" ariaLabel="Download {s.name} ({mb(s.size)})" disabled={pulling !== null && pulling !== s.id} onclick={() => pull(s)}>
+                  {#if pulling === s.id}<span class="spin" aria-hidden="true"></span>{:else}<Download size={14} />{/if}
                 </IconButton>
               {/if}
             </span>
-            {#if current}
-              <Chip size="xs" tone="info" uppercase={false} title="Process reads with this pack">in use</Chip>
+            {#if model === s.id}
+              <Chip size="xs" tone="info" uppercase={false} title="Process reads with this model">in use</Chip>
             {:else}
-              <Button size="sm" surface="outline" label="Use" ariaLabel="Use {p.Name} for OCR" onclick={() => onuse(p.Name)} />
+              <Button size="sm" surface="outline" label="Use" ariaLabel="Use {s.name} for OCR" onclick={() => onuse(s.id)} />
             {/if}
           </span></td>
         </tr>
       {/each}
     </Table>
     {#snippet footer()}
-      <span class="muted small">From <a class="ext" href="{hub}/{packRepo}" target="_blank" rel="noopener">{packRepo} <ExternalLink size={12} /></a>, checked by SHA-256. Stored in</span>
+      <Button size="sm" surface="outline" onclick={onbrowse}><Search size={14} /> Search Hugging Face…</Button>
+      <span class="spacer"></span>
+      <span class="muted small">Checked by SHA-256. Stored in</span>
       {#if models}<CopyValue label="cache directory" value={models.dir} />{/if}
     {/snippet}
   </Card>
 
-  <Card level="raised" title="From Hugging Face" meta={installed.length ? `${installed.length} installed` : ""}>
-    {#if !installed.length}
-      <EmptyState title="Nothing installed yet" description="Recognition models, detectors and character lists from Hugging Face can stand in for a pack, or for one part of it.">
+  <Card level="raised" title="Other models" meta={others.length ? `not reviewed · ${others.length} installed` : "not reviewed"}>
+    {#if !others.length}
+      <EmptyState title="Nothing installed from search" description="Models you install from a Hugging Face search appear here. They are not reviewed: they may not run, or read well.">
         <Button size="sm" tone="info" surface="soft" onclick={onbrowse}><Search size={14} /> Search Hugging Face</Button>
       </EmptyState>
     {:else}
       <ul class="repos">
-        {#each installed as inst (inst.repo)}
+        {#each others as inst (inst.repo)}
           {@const usable = sets.filter((st) => st.kind === "installed" && st.repo === inst.repo)}
           {@const parts = (models?.choices ?? []).filter((c) => c.repo === inst.repo && inst.files.some((f) => f.path === c.path))}
           <li class="repo">
@@ -184,9 +224,6 @@
         {/each}
       </ul>
     {/if}
-    {#snippet footer()}
-      <Button size="sm" surface="outline" onclick={onbrowse}>Find more on Hugging Face <ArrowRight size={14} /></Button>
-    {/snippet}
   </Card>
 </div>
 
@@ -195,6 +232,14 @@
   .name { white-space: nowrap; }
   .here.narrow { display: none; margin-left: 4px; vertical-align: -2px; }
   @media (max-width: 560px) { :global(.size-col) { display: none; } .here.narrow { display: inline-flex; } }
+  .name :global(.kit-select-dropdown) { margin-left: var(--space-2); }
+  .score { margin-left: var(--space-2); font-variant-numeric: tabular-nums; color: var(--accent-green); font-size: var(--font-size-xs); }
+  .note { font-size: var(--font-size-sm); }
+  .spacer { flex: 1; }
+  .details { margin-top: 2px; font-size: var(--font-size-xs); }
+  .details summary { cursor: pointer; color: var(--text-muted); width: max-content; }
+  .details summary:hover { color: var(--text-secondary); }
+  .details .files { margin-top: var(--space-1); }
   .lead { margin: 0 0 var(--space-3); font-size: var(--font-size-sm); }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .act { white-space: nowrap; text-align: right; }

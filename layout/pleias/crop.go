@@ -14,47 +14,35 @@ const (
 	cropPad  = 0.18
 )
 
-// cropLine is rec.py's crop_rec_line for an axis-aligned box: the box grown
-// by 9% of its height on each side, resampled to 64 px high with bilinear
-// interpolation as OpenCV 5's warpPerspective computes it (float32,
-// replicated borders). It returns nil when Pleias would.
+// cropLine is the crop rel2's visual features read: cropBox at 64 px high,
+// at most 512 px wide.
 func cropLine(g *image.Gray, b ocr.Rect) (pix []uint8, w int) {
+	c := cropBox(toGray(g), b, cropH, cropMaxW)
+	if c == nil {
+		return nil, 0
+	}
+	return c.Pix, c.W
+}
+
+// cropBox is rec.py's crop_rec_line (and det.py's _crop_box_32) for an
+// axis-aligned box: the box grown by 9% of its height on each side, warped
+// to H px high. It returns nil when Pleias would.
+func cropBox(g *gray, b ocr.Rect, H, maxW int) *gray {
 	h, bw := b.Y1-b.Y0, b.X1-b.X0
 	if h < 3 || bw < 3 {
-		return nil, 0
+		return nil
 	}
 	p := float32(cropPad) * 0.5 * float32(h)
 	qx0, qy0 := float32(b.X0)-p, float32(b.Y0)-p
 	qx1, qy1 := float32(b.X1)+p, float32(b.Y1)+p
 	h2, w2 := h*(1+cropPad), bw+cropPad*h
-	W := int(math.RoundToEven(w2 * cropH / h2))
-	if W < 4 || W > cropMaxW {
-		return nil, 0
+	W := int(math.RoundToEven(w2 * float64(H) / h2))
+	if W < 4 || W > maxW {
+		return nil
 	}
-	bd := g.Bounds()
-	gw, gh := bd.Dx(), bd.Dy()
-	at := func(x, y int) float32 {
-		return float32(g.Pix[clampI(y, 0, gh-1)*g.Stride+clampI(x, 0, gw-1)])
-	}
-	sx := (float64(qx1) - float64(qx0)) / float64(W)
-	sy := (float64(qy1) - float64(qy0)) / cropH
-	pix = make([]uint8, W*cropH)
-	for y := 0; y < cropH; y++ {
-		Y := float32(float64(qy0) + float64(y)*sy)
-		iy := int(math.Floor(float64(Y)))
-		ay := Y - float32(iy)
-		for x := 0; x < W; x++ {
-			X := float32(float64(qx0) + float64(x)*sx)
-			ix := int(math.Floor(float64(X)))
-			ax := X - float32(ix)
-			p00, p01, p10, p11 := at(ix, iy), at(ix+1, iy), at(ix, iy+1), at(ix+1, iy+1)
-			v0 := p00 + (p01-p00)*ax
-			v1 := p10 + (p11-p10)*ax
-			v := math.RoundToEven(float64(v0 + (v1-v0)*ay))
-			pix[y*W+x] = uint8(min(max(v, 0), 255))
-		}
-	}
-	return pix, W
+	src := [4][2]float32{{qx0, qy0}, {qx1, qy0}, {qx1, qy1}, {qx0, qy1}}
+	dst := [4][2]float32{{0, 0}, {float32(W), 0}, {float32(W), float32(H)}, {0, float32(H)}}
+	return warp(g, perspective(src, dst), W, H)
 }
 
 // percentile is numpy's linear-interpolation percentile.
