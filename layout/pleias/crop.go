@@ -14,25 +14,35 @@ const (
 	cropPad  = 0.18
 )
 
-// cropLine is rec.py's crop_rec_line for an axis-aligned box: the box grown
-// by 9% of its height on each side, warped to 64 px high (see warp). It
-// returns nil when Pleias would.
+// cropLine is the crop rel2's visual features read: cropBox at 64 px high,
+// at most 512 px wide.
 func cropLine(g *image.Gray, b ocr.Rect) (pix []uint8, w int) {
+	c := cropBox(toGray(g), b, cropH, cropMaxW)
+	if c == nil {
+		return nil, 0
+	}
+	return c.Pix, c.W
+}
+
+// cropBox is rec.py's crop_rec_line (and det.py's _crop_box_32) for an
+// axis-aligned box: the box grown by 9% of its height on each side, warped
+// to H px high. It returns nil when Pleias would.
+func cropBox(g *gray, b ocr.Rect, H, maxW int) *gray {
 	h, bw := b.Y1-b.Y0, b.X1-b.X0
 	if h < 3 || bw < 3 {
-		return nil, 0
+		return nil
 	}
 	p := float32(cropPad) * 0.5 * float32(h)
 	qx0, qy0 := float32(b.X0)-p, float32(b.Y0)-p
 	qx1, qy1 := float32(b.X1)+p, float32(b.Y1)+p
 	h2, w2 := h*(1+cropPad), bw+cropPad*h
-	W := int(math.RoundToEven(w2 * cropH / h2))
-	if W < 4 || W > cropMaxW {
-		return nil, 0
+	W := int(math.RoundToEven(w2 * float64(H) / h2))
+	if W < 4 || W > maxW {
+		return nil
 	}
 	src := [4][2]float32{{qx0, qy0}, {qx1, qy0}, {qx1, qy1}, {qx0, qy1}}
-	dst := [4][2]float32{{0, 0}, {float32(W), 0}, {float32(W), cropH}, {0, cropH}}
-	return warp(toGray(g), perspective(src, dst), W, cropH).Pix, W
+	dst := [4][2]float32{{0, 0}, {float32(W), 0}, {float32(W), float32(H)}, {0, float32(H)}}
+	return warp(g, perspective(src, dst), W, H)
 }
 
 // percentile is numpy's linear-interpolation percentile.
