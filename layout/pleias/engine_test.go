@@ -169,3 +169,57 @@ func TestDenseBranches(t *testing.T) {
 		}
 	}
 }
+
+func TestReadEmptyImage(t *testing.T) {
+	e := newTestEngine(t)
+	for _, r := range []image.Rectangle{image.Rect(0, 0, 0, 0), image.Rect(0, 0, 0, 50), image.Rect(0, 0, 50, 0)} {
+		res, err := e.Read(image.NewGray(r))
+		if err != nil {
+			t.Fatalf("%v: %v", r, err)
+		}
+		if len(res.Elements) != 0 || res.Markdown != "\n" {
+			t.Errorf("%v: %d elements, markdown %q", r, len(res.Elements), res.Markdown)
+		}
+	}
+}
+
+func TestNewEngineUnsupportedConfig(t *testing.T) {
+	for name, set := range map[string]func(*Config){
+		"decoder":      func(c *Config) { c.RelDecoder = "chain_before" },
+		"no before":    func(c *Config) { c.RelBefore = false },
+		"route window": func(c *Config) { c.RouteWindow = 3 },
+		"dark line":    func(c *Config) { c.DarkLine = true },
+	} {
+		b, err := OpenBundle(bundleDir(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		set(&b.Cfg)
+		if _, err := NewEngine(b); err == nil {
+			t.Errorf("%s: NewEngine accepted a setting the port does not implement", name)
+		}
+	}
+}
+
+func TestPageRegionsNotBlocks(t *testing.T) {
+	e := newTestEngine(t)
+	g, f := loadEngineFixture(t, "arabic") // three image regions
+	res, err := e.Read(g.image())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nText := 0
+	for _, el := range f.Doc.Elements {
+		if _, ok := el["lines"]; ok || el["type"] == "table" || el["type"] == "field" {
+			nText++
+		}
+	}
+	if len(res.Page.Blocks) != nText {
+		t.Errorf("%d blocks, want %d (regions left out)", len(res.Page.Blocks), nText)
+	}
+	for _, b := range res.Page.Blocks {
+		if b.Type == doc.Paragraph && b.Text == "" {
+			t.Errorf("empty paragraph block, kind %q", b.Kind)
+		}
+	}
+}

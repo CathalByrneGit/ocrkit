@@ -23,6 +23,17 @@ type Engine struct {
 // NewEngine makes an engine on an opened bundle, loading rel2 now and the
 // other models when first used.
 func NewEngine(b *Bundle) (*Engine, error) {
+	// Settings whose other values this port does not implement: refuse
+	// them rather than read pages differently from Pleias.
+	c := b.Cfg
+	switch {
+	case c.RelDecoder != "log_hjml" || !c.RelBefore:
+		return nil, fmt.Errorf("pleias bundle: reading-order decoder %q (rel_before %v) is not supported; only log_hjml is", c.RelDecoder, c.RelBefore)
+	case c.RouteWindow != 1:
+		return nil, fmt.Errorf("pleias bundle: route_window %d is not supported; only 1 is", c.RouteWindow)
+	case c.DarkLine:
+		return nil, fmt.Errorf("pleias bundle: dark_line is not supported")
+	}
 	rel, err := b.rel2()
 	if err != nil {
 		return nil, err
@@ -131,6 +142,10 @@ func (e *Engine) Read(img image.Image) (*PageResult, error) {
 	cfg := e.cfg
 	g := toGray(Gray(img))
 	inW, inH := g.W, g.H
+	if g.W == 0 || g.H == 0 {
+		return &PageResult{Elements: []map[string]any{}, Markdown: "\n",
+			Page: doc.Page{Number: 1, Width: inW, Height: inH, Blocks: []doc.Block{}, Lines: []ocr.Line{}}}, nil
+	}
 	if cfg.NormDarkMicrofilm {
 		g = normalizeDarkMicrofilm(g)
 	}
@@ -264,6 +279,9 @@ func pageOf(els []Element, lines []pageLine, k, w, h, inW, inH int) doc.Page {
 		p.Lines[i] = ocr.Line{Text: l.Text, Confidence: float32(l.Conf), Box: q, BBox: unrotateRect(l.BBox, k, fw, fh), DetScore: 1}
 	}
 	for _, e := range els {
+		if e.Lines == nil {
+			continue // a non-text region: in Elements, but no block of text
+		}
 		b := doc.Block{Kind: e.Type, Type: doc.Paragraph, Text: e.Text, BBox: unrotateRect(e.BBox, k, fw, fh),
 			Lines: append([]int{}, e.Lines...)}
 		sort.Ints(b.Lines)
