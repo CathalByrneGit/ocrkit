@@ -11,3 +11,6 @@ this repository; they are downloaded from Hugging Face when installed.
 
 OCR, layout and table models are downloaded from Hugging Face under their
 own licences; see each model's repository.
+
+The engine test pages in layout/pleias/testdata/engine are derived from the
+sample pages in Pleias-OCR's samples/ directory (MIT licence, (c) PleIAs).
