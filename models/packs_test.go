@@ -20,7 +20,7 @@ func fakePack(t *testing.T, s *Store, name string) {
 		m[packRepo] = in
 	}
 	for _, r := range p.Files() {
-		f := knownFiles[r.Repo+"/"+r.Path]
+		f := knownFiles[r.Repo+"/"+r.Path].File
 		cp := s.cachePath(r.Repo, r.Path)
 		os.MkdirAll(filepath.Dir(cp), 0o755)
 		if err := os.WriteFile(cp, make([]byte, f.Size), 0o644); err != nil {

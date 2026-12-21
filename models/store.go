@@ -117,7 +117,7 @@ func (s *Store) Fetch(ref Ref) ([]byte, error) {
 	rev := ref.Rev
 	f := hub.File{Path: ref.Path}
 	if hasKnown && rev == "" {
-		rev, f = packRevision, known
+		rev, f = known.Rev, known.File
 	} else {
 		sha, files, err := hub.RepoInfo(ref.Repo, rev)
 		if err != nil {
