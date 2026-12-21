@@ -276,8 +276,15 @@ func (s *Store) Resolve(sp Spec) (Resolved, error) {
 	set, ok := Set{}, false
 	if e, inCatalogue := LookupEntry(model); inCatalogue {
 		set, ok = entrySet(e), true
-	} else {
-		set, ok = s.FindSet(model)
+	} else if set, ok = s.FindSet(model); !ok {
+		// a catalogue reader named by its file (from 'models install' or the
+		// old known-models list): it is that catalogue model
+		for _, e := range Catalogue() {
+			if e.Rec.String() == model {
+				set, ok = entrySet(e), true
+				break
+			}
+		}
 	}
 	if !ok {
 		if sp.Rec == "" {

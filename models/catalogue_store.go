@@ -30,15 +30,24 @@ func (s *Store) fileReady(r Ref) (ok, emb bool) {
 	return true, false
 }
 
-// ModelReady reports whether a catalogue model is available locally:
-// where is "embedded" when every file is compiled in, else "cache".
+// modelFiles names a catalogue model (or TablesID) and lists its files.
+func modelFiles(id string) (name string, refs []Ref, ok bool) {
+	if id == TablesID {
+		return "Pleias tables", tableRefs(), true
+	}
+	e, ok := LookupEntry(id)
+	return e.Name(), e.Files(), ok
+}
+
+// ModelReady reports whether a catalogue model (or TablesID) is available
+// locally: where is "embedded" when every file is compiled in, else "cache".
 func (s *Store) ModelReady(id string) (ok bool, where string) {
-	e, exists := LookupEntry(id)
+	_, refs, exists := modelFiles(id)
 	if !exists {
 		return false, ""
 	}
 	all := true
-	for _, r := range e.Files() {
+	for _, r := range refs {
 		ready, emb := s.fileReady(r)
 		if !ready {
 			return false, ""
@@ -53,13 +62,12 @@ func (s *Store) ModelReady(id string) (ok bool, where string) {
 
 // PullModel downloads a catalogue model (or TablesID).
 func (s *Store) PullModel(id string) error {
-	var refs []Ref
-	if id == TablesID {
-		refs = tableRefs()
-	} else if e, ok := LookupEntry(id); ok {
-		refs = e.Files()
-	} else {
+	name, refs, ok := modelFiles(id)
+	if !ok {
 		return fmt.Errorf("unknown model %q: see ocrkit models list", id)
+	}
+	if ready, _ := s.ModelReady(id); !ready && s.Offline {
+		return fmt.Errorf("%s is not downloaded (offline mode)", name)
 	}
 	for _, r := range refs {
 		if _, err := s.Fetch(r); err != nil {
@@ -73,7 +81,7 @@ func (s *Store) PullModel(id string) error {
 // downloaded model also uses stays, as do embedded files and anything
 // else installed from the same repositories.
 func (s *Store) RemoveModel(id string) error {
-	e, ok := LookupEntry(id)
+	name, refs, ok := modelFiles(id)
 	if !ok {
 		return fmt.Errorf("unknown model %q", id)
 	}
@@ -90,7 +98,7 @@ func (s *Store) RemoveModel(id string) error {
 	}
 	drop := map[string]map[string]bool{} // repo -> paths
 	anyEmbedded, anyCached := false, false
-	for _, r := range e.Files() {
+	for _, r := range refs {
 		if _, emb := embedded(r.Repo + "/" + r.Path); emb {
 			anyEmbedded = true
 			continue
@@ -109,9 +117,9 @@ func (s *Store) RemoveModel(id string) error {
 	}
 	if !anyCached {
 		if anyEmbedded {
-			return fmt.Errorf("%s is built into this binary", e.Name())
+			return fmt.Errorf("%s is built into this binary", name)
 		}
-		return fmt.Errorf("%s is not downloaded", e.Name())
+		return fmt.Errorf("%s is not downloaded", name)
 	}
 
 	// Engines built from these files hold their bytes: drop them first.

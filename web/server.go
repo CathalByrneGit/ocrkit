@@ -215,7 +215,7 @@ func (s *server) removeModel(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		id = r.URL.Query().Get("lang")
 	}
-	if _, ok := models.LookupEntry(id); !ok {
+	if _, ok := models.LookupEntry(id); !ok && id != models.TablesID {
 		fail(w, 404, fmt.Errorf("unknown model %q", id))
 		return
 	}

@@ -48,3 +48,12 @@ func TestPullUnknownModel(t *testing.T) {
 		t.Errorf("remove: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestRemoveTablesAPI(t *testing.T) {
+	h := Handler(&models.Store{Dir: t.TempDir(), Offline: true}, "test")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("DELETE", "/api/models/catalogue?id=pleias-tables", nil))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Pleias tables is not downloaded") {
+		t.Errorf("remove tables: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -57,7 +57,7 @@ Apps:
 Models:
   ocrkit models list                       reviewed models, then other installed models
   ocrkit models pull <model>...            download models (they also download on first use)
-  ocrkit models rm <model|owner/repo>      remove a downloaded model or an installed repo
+  ocrkit models rm <model|owner/repo>      remove a downloaded model (or pleias-tables) or an installed repo
   ocrkit models info <model>               load a model and show its parts and how it is fed
   ocrkit models search <query> [-all]      search Hugging Face for ONNX models (not reviewed)
   ocrkit models files <owner/repo>         list a repo's files
@@ -360,6 +360,9 @@ func runModels(store *models.Store, args []string) error {
 				}
 			}
 		}
+		if ok, _ := store.ModelReady(models.TablesID); ok {
+			fmt.Fprintf(tw, "\ntables: Pleias tables (-layout pleias) downloaded, 16 MB; remove with ocrkit models rm %s\n", models.TablesID)
+		}
 		fmt.Fprintf(tw, "\nreviewed: runs fully in ocrkit; READ RIGHT is strings read right on two test invoices (see README)\ncache: %s\n", store.CacheDir())
 	case "info":
 		if len(args) < 2 {
@@ -510,7 +513,7 @@ func runModels(store *models.Store, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: ocrkit models rm <model|owner/repo>")
 		}
-		if _, ok := models.LookupEntry(args[1]); ok {
+		if _, ok := models.LookupEntry(args[1]); ok || args[1] == models.TablesID {
 			return store.RemoveModel(args[1])
 		}
 		return store.Remove(args[1])

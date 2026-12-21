@@ -183,3 +183,46 @@ func TestOthersSkipsCatalogueRepoLeftovers(t *testing.T) {
 		t.Fatalf("Others = %v", got)
 	}
 }
+
+// An ID copied from 'models install' or the old known-models list, naming
+// a catalogue reader installed from search, still resolves.
+func TestResolveCatalogueReaderID(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Offline: true}
+	e, _ := LookupEntry("ppocr-v6-tiny")
+	for _, r := range []Ref{e.Rec, *e.Config} {
+		p := knownFiles[r.Repo+"/"+r.Path]
+		s.recordFile(r.Repo, p.Rev, p.File)
+	}
+	r, err := s.Resolve(Spec{Model: e.Rec.String()})
+	if err != nil || r.Rec != e.Rec || r.Conf == nil || r.Conf.Path != "inference.yml" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestRemoveTables(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Offline: true}
+	for _, r := range tableRefs() {
+		p := knownFiles[r.Repo+"/"+r.Path]
+		cp := s.cachePath(r.Repo, r.Path)
+		os.MkdirAll(filepath.Dir(cp), 0o755)
+		os.WriteFile(cp, make([]byte, p.Size), 0o644)
+		s.recordFile(r.Repo, p.Rev, p.File)
+	}
+	if ok, _ := s.ModelReady(TablesID); !ok {
+		t.Fatal("tables not ready")
+	}
+	if err := s.RemoveModel(TablesID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.ModelReady(TablesID); ok || len(s.List()) != 0 {
+		t.Errorf("tables still there: %+v", s.List())
+	}
+}
+
+func TestPullModelOfflineNamesModel(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Offline: true}
+	err := s.PullModel("ppocr-v6-small")
+	if err == nil || !strings.Contains(err.Error(), "PaddleOCR v6 · Small is not downloaded (offline mode)") || strings.Contains(err.Error(), "inference") {
+		t.Fatalf("err = %v", err)
+	}
+}
