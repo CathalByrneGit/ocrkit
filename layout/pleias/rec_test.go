@@ -1,6 +1,7 @@
 package pleias
 
 import (
+	"math"
 	"testing"
 
 	"github.com/CathalByrneGit/ocrkit/ocr"
@@ -93,5 +94,29 @@ func TestReadPageFixtures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExp32(t *testing.T) {
+	for x := float32(-20); x <= 0; x += 0.001 {
+		want := math.Exp(float64(x))
+		if got := float64(exp32(x)); math.Abs(got-want) > 2e-7*want {
+			t.Fatalf("exp32(%v) = %v, want %v", x, got, want)
+		}
+	}
+}
+
+func BenchmarkCTCGreedyCJK(b *testing.B) {
+	const T, C = 200, 14354
+	lg := make([]float32, T*C)
+	for i := range lg {
+		lg[i] = float32((i*7919)%1000)/20 - 45 // mostly far below the max, as real logits are
+	}
+	chars := make([]string, C)
+	for i := range chars {
+		chars[i] = "x"
+	}
+	for b.Loop() {
+		ctcGreedy(lg, T, C, chars)
 	}
 }

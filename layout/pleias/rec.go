@@ -86,9 +86,15 @@ func ctcGreedy(lg []float32, n, C int, chars []string) (string, float64) {
 		}
 		ids[t] = am
 		mv := row[am]
-		var s float32
-		for _, v := range row {
-			s += float32(math.Exp(float64(v - mv)))
+		// The sum starts at the max's own term, 1. A term under e^-17
+		// (4.1e-8) is below half a float32 step at 1, so adding it would
+		// change nothing: skipping it is exact, and most classes of a
+		// large alphabet are that far below the max.
+		s := float32(1)
+		for k, v := range row {
+			if d := v - mv; d > -17 && k != am {
+				s += exp32(d)
+			}
 		}
 		lse := mv + float32(math.Log(float64(s)))
 		conf += float64(float32(math.Exp(float64(mv - lse))))
@@ -434,4 +440,27 @@ func (e *Engine) readPage(g *gray, boxes []ocr.Rect, quads map[[4]float64]ocr.Qu
 		}
 	}
 	return out, dropped, nil
+}
+
+// exp32 is a float32 exp (Cephes expf: range reduction by ln 2 and a
+// degree-5 polynomial), accurate to about 1 ulp. ctcGreedy calls it once
+// per class per frame, where math.Exp's float64 work dominated a page.
+func exp32(x float32) float32 {
+	if x < -87 {
+		return 0
+	}
+	if x > 88 {
+		return float32(math.Inf(1))
+	}
+	n := float32(math.Floor(float64(x*1.44269504088896341 + 0.5)))
+	r := x - n*0.693359375
+	r -= n * -2.12194440e-4
+	p := float32(1.9875691500e-4)
+	p = p*r + 1.3981999507e-3
+	p = p*r + 8.3334519073e-3
+	p = p*r + 4.1665795894e-2
+	p = p*r + 1.6666665459e-1
+	p = p*r + 5.0000001201e-1
+	y := p*r*r + r + 1
+	return y * math.Float32frombits(uint32(int32(n)+127)<<23)
 }
