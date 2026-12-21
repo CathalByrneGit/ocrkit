@@ -29,7 +29,7 @@
   ];
   const changedInput = $derived(modelInput.filter((p) => settings[p.key]).length);
   const changed = $derived((Object.keys(defaults) as (keyof Settings)[]).filter((k) => settings[k] !== defaults[k]).length + changedInput + (settings.layout ? 1 : 0));
-  const tablesHelp = "Pleias rebuilds tables with a structure model: better on wrapped cells and spanning headers, a little slower. Install PleIAs/Pleias-OCR (rel2.onnx and rel2_gemb.npy) first.";
+  const tablesHelp = "Pleias rebuilds tables with a structure model: better on wrapped cells and spanning headers, a little slower. Downloads 16 MB on first use.";
   function pick(key: keyof Settings, v: string) {
     const next = { ...settings } as Record<string, unknown>;
     if (v === "auto") delete next[key];

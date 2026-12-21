@@ -43,7 +43,8 @@ func Handler(store *models.Store, version string) http.Handler {
 	mux.HandleFunc("POST /api/process", s.process)
 	mux.HandleFunc("GET /api/models", s.listModels)
 	mux.HandleFunc("POST /api/models/pull", s.pull)
-	mux.HandleFunc("DELETE /api/models/pack", s.removePack)
+	mux.HandleFunc("DELETE /api/models/catalogue", s.removeModel)
+	mux.HandleFunc("DELETE /api/models/pack", s.removeModel)
 	mux.HandleFunc("POST /api/records.csv", s.recordsCSV)
 	mux.HandleFunc("GET /api/hub/search", s.search)
 	mux.HandleFunc("GET /api/hub/files", s.files)
@@ -169,36 +170,24 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) listModels(w http.ResponseWriter, r *http.Request) {
-	type packView struct {
-		Name, Covers, Status string
-		SizeMB               float64
-	}
-	var ps []packView
-	for _, p := range models.Packs() {
-		st := ""
-		if ok, where := s.store.PackStatus(p.Name); ok {
-			st = where
-		}
-		ps = append(ps, packView{p.Name, p.Covers, st, p.SizeMB()})
-	}
-	writeJSON(w, 200, map[string]any{"packs": ps, "installed": s.store.List(), "choices": s.store.Choices(), "sets": s.store.Sets(), "dir": s.store.CacheDir()})
+	writeJSON(w, 200, map[string]any{"sets": s.store.Sets(), "others": s.store.Others(), "choices": s.store.Choices(), "dir": s.store.CacheDir()})
 }
 
 func (s *server) pull(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Lang string }
+	var req struct{ ID, Lang string }
 	json.NewDecoder(r.Body).Decode(&req)
-	p, ok := models.LookupPack(req.Lang)
-	if !ok {
-		fail(w, 404, fmt.Errorf("unknown pack %q", req.Lang))
+	if req.ID == "" {
+		req.ID = req.Lang
+	}
+	if _, ok := models.LookupEntry(req.ID); !ok && req.ID != models.TablesID {
+		fail(w, 404, fmt.Errorf("unknown model %q", req.ID))
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, ref := range p.Files() {
-		if _, err := s.store.Fetch(ref); err != nil {
-			fail(w, 502, err)
-			return
-		}
+	if err := s.store.PullModel(req.ID); err != nil {
+		fail(w, 502, err)
+		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "ok"})
 }
@@ -221,15 +210,18 @@ func (s *server) recordsCSV(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
-func (s *server) removePack(w http.ResponseWriter, r *http.Request) {
-	lang := r.URL.Query().Get("lang")
-	if _, ok := models.LookupPack(lang); !ok {
-		fail(w, 404, fmt.Errorf("unknown pack %q", lang))
+func (s *server) removeModel(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		id = r.URL.Query().Get("lang")
+	}
+	if _, ok := models.LookupEntry(id); !ok {
+		fail(w, 404, fmt.Errorf("unknown model %q", id))
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.store.RemovePack(lang); err != nil {
+	if err := s.store.RemoveModel(id); err != nil {
 		fail(w, 409, err)
 		return
 	}
