@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -140,19 +141,25 @@ func UseSnapshot(s *Snapshot) error {
 			}
 			return r, nil
 		}
-		files[r.Repo+"/"+r.Path] = pinned{a.rev(f), fileOf(a)}
+		// A file pinned at several revisions (same bytes) downloads from
+		// the first formula's, by ID, so the choice does not vary.
+		if _, ok := files[r.Repo+"/"+r.Path]; !ok {
+			files[r.Repo+"/"+r.Path] = pinned{a.rev(f), fileOf(a)}
+		}
 		return r, nil
 	}
-	for _, f := range s.Formulas {
+	ids := make([]string, 0, len(s.Formulas))
+	for id := range s.Formulas {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		f := s.Formulas[id]
 		for role := range f.Artifacts {
 			if _, err := pinArt(f, role, false); err != nil {
 				return err
 			}
 		}
-	}
-	ids := make([]string, 0, len(s.Formulas))
-	for id := range s.Formulas {
-		ids = append(ids, id)
 	}
 	rank := func(id string) int {
 		for i, x := range displayOrder {
