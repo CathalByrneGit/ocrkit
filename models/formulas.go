@@ -276,8 +276,8 @@ func parseFormula(data []byte) (*Formula, error) {
 func parseArtifact(f *Formula, role string, raw json.RawMessage) (Artifact, error) {
 	var a Artifact
 	req := []string{"path", "sha256"}
-	if role == "detector" {
-		req = append(req, "repository", "revision")
+	if role == "detector" && f.Pipeline == "paddle-page-v1" {
+		req = append(req, "repository", "revision") // only it names its own source
 	}
 	var opt []string
 	if f.Schema == 2 {
@@ -368,7 +368,12 @@ func ReadSnapshot(fsys fs.FS, source string) (*Snapshot, error) {
 		return nil, errors.New("catalogue has no formulas")
 	}
 	s := &Snapshot{Source: source, Formulas: map[string]*Formula{}}
-	type pin struct{ rev, sha string }
+	// One path may be pinned at several revisions as long as the bytes are
+	// the same: equal hash, and equal size where both give one.
+	type pin struct {
+		sha  string
+		size int64
+	}
 	pins := map[string]pin{}
 	for _, n := range names {
 		b, err := fs.ReadFile(fsys, n)
@@ -380,9 +385,14 @@ func ReadSnapshot(fsys fs.FS, source string) (*Snapshot, error) {
 			return nil, err
 		}
 		for _, a := range f.Artifacts {
-			k, p := a.repo(f)+"/"+a.Path, pin{a.rev(f), a.SHA256}
-			if q, seen := pins[k]; seen && q != p {
-				return nil, fmt.Errorf("%s: %s is pinned differently by another formula", n, k)
+			k, p := a.repo(f)+"/"+a.Path, pin{a.SHA256, a.Size}
+			if q, seen := pins[k]; seen {
+				if q.sha != p.sha || (q.size != 0 && p.size != 0 && q.size != p.size) {
+					return nil, fmt.Errorf("%s: %s is pinned differently by another formula", n, k)
+				}
+				if p.size == 0 {
+					p.size = q.size
+				}
 			}
 			pins[k] = p
 		}

@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "pleias-extended-printed-line",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": "PleIAs/Pleias-OCR-Extended",
+  "revision": "17a2c610f7c02637e6dddf279b23a0af6ad4d051",
+  "pipeline": "pleias-ctc-line-v1",
+  "artifacts": {
+    "network": {
+      "path": "onnx/rec_base.onnx",
+      "sha256": "9497f6f647c9c6e4e16ab635427a2675e419dacdb9fca310cc9860aadfa72a9e",
+      "size": 11206021
+    },
+    "vocabs": {
+      "path": "onnx/vocabs.json",
+      "sha256": "1836e940dc4b4d2993cd03a6aa0b7cd1ba0a6ee484f452e9876ba5c3b30c7d5d",
+      "size": 336333
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.8
+    }
+  }
+}

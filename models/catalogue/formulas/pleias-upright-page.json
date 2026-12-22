@@ -1,0 +1,46 @@
+{
+  "schema": 2,
+  "id": "pleias-upright-page",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": "PleIAs/Pleias-OCR",
+  "revision": "c156e83be3c54dd39a61e2645a4c7bdc9a6da2c3",
+  "pipeline": "pleias-upright-page-v1",
+  "artifacts": {
+    "detector": {
+      "path": "onnx/det.onnx",
+      "sha256": "99f7fac15b80f93a7baa1116d0f95dc4a11376747afd24459e7418e6850bfa63",
+      "size": 945570
+    },
+    "manifest": {
+      "path": "onnx/manifest.json",
+      "sha256": "f65ff325168ac5b11ee2accba0343f59a530248483c17e9d88798aa8b887444e",
+      "size": 1908
+    },
+    "network": {
+      "path": "onnx/rec_base.onnx",
+      "sha256": "9497f6f647c9c6e4e16ab635427a2675e419dacdb9fca310cc9860aadfa72a9e",
+      "size": 11206021
+    },
+    "vocabs": {
+      "path": "onnx/vocabs.json",
+      "sha256": "1b827be666595c2f5e573a30416eeaa1facf54aea063f7fc53ce829c3334fe18",
+      "size": 171746
+    },
+    "layout": {
+      "path": "onnx/rel2.onnx",
+      "sha256": "3a0e69631c3fb44501184973d342f6763ed8fdc559086bddb066831cdc0ae3e6",
+      "size": 12885483
+    },
+    "glyphs": {
+      "path": "onnx/rel2_gemb.npy",
+      "sha256": "8620132021dd33788850520ab9b54341d448911060c74c13db1a0a376976685c",
+      "size": 3145856
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.8
+    }
+  }
+}

@@ -162,3 +162,36 @@ func builtinSnapshot(t *testing.T) *Snapshot {
 	}
 	return s
 }
+
+// A file pinned at two revisions with one hash downloads from the revision
+// of the first formula by ID, every time.
+func TestUseSnapshotSharedFileRevision(t *testing.T) {
+	keepCatalogue(t)
+	files := builtinFiles(t)
+	const rev = "1111111111111111111111111111111111111111"
+	g := files["formulas/ppocr-v3-greek.json"]
+	g = bytes.Replace(g, []byte(`"ppocr-v3-greek"`), []byte(`"aaa-greek"`), 1)
+	// the formula's own revision (the network's), not the detector's
+	g = bytes.Replace(g, []byte(`"revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65"`), []byte(`"revision": "`+rev+`"`), 1)
+	files["formulas/aaa-greek.json"] = g
+	dir := t.TempDir()
+	for name, b := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, b, 0o644)
+	}
+	for range 20 {
+		s, err := ReadSnapshot(os.DirFS(dir), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := UseSnapshot(s); err != nil {
+			t.Fatal(err)
+		}
+		f := s.Formulas["aaa-greek"]
+		r := f.Ref("network")
+		if got := knownFiles[r.Repo+"/"+r.Path].Rev; got != rev {
+			t.Fatalf("revision %s, want %s", got, rev)
+		}
+	}
+}

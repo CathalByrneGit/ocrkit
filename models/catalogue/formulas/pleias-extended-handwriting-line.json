@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "pleias-extended-handwriting-line",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": "PleIAs/Pleias-OCR-Extended",
+  "revision": "17a2c610f7c02637e6dddf279b23a0af6ad4d051",
+  "pipeline": "pleias-hw-v1",
+  "artifacts": {
+    "rec_hw_latin": {
+      "path": "onnx/rec_hw_latin.onnx",
+      "sha256": "aac8821e08f16c465e492ca8c74e2a19ef1a99d6713c1f4f8fe90b3303aeb87f",
+      "size": 35397135
+    },
+    "vocabs": {
+      "path": "onnx/vocabs.json",
+      "sha256": "1836e940dc4b4d2993cd03a6aa0b7cd1ba0a6ee484f452e9876ba5c3b30c7d5d",
+      "size": 336333
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.8
+    }
+  }
+}

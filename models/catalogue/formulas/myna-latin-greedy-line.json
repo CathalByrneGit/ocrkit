@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "myna-latin-greedy-line",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": "greasebird/myna-ocr",
+  "revision": "cb972d4a26b23913321752586b580e673c678feb",
+  "pipeline": "myna-greedy-ink-v1",
+  "artifacts": {
+    "network": {
+      "path": "rec_topk.onnx",
+      "sha256": "8b990e7657aa1a582875c0448d237abe002d7fedf6ba07c31eac6f79ecf39f0d",
+      "size": 3879473
+    },
+    "config": {
+      "path": "meta.json",
+      "sha256": "675193e9ca3e08cc2c3d546c7c5b97fef8fcc6b5d111e377108865e32b9e352e",
+      "size": 5594
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.8
+    }
+  }
+}

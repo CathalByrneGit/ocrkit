@@ -104,11 +104,24 @@ func snapshotFS(formulas map[string]string, verification string) fstest.MapFS {
 }
 
 func TestReadSnapshotConflictingPins(t *testing.T) {
-	other := strings.Replace(strings.Replace(goodFormula, `"ppocr-test"`, `"ppocr-other"`, 1),
-		`"89abcdef0123456789abcdef0123456789abcdef"`, `"fedcba9876543210fedcba9876543210fedcba98"`, 1)
-	fsys := snapshotFS(map[string]string{"ppocr-test": goodFormula, "ppocr-other": other}, `{}`)
-	if _, err := ReadSnapshot(fsys, "test"); err == nil || !strings.Contains(err.Error(), "pinned differently") {
-		t.Fatalf("two revisions of one detector file: err = %v", err)
+	rename := func(s string) string { return strings.Replace(s, `"ppocr-test"`, `"ppocr-other"`, 1) }
+	detRev := `"89abcdef0123456789abcdef0123456789abcdef"`
+	otherRev := `"fedcba9876543210fedcba9876543210fedcba98"`
+	detPin := `"path": "det/inference.onnx", "sha256": "` + sha64 + `", "size": 5`
+
+	// The same file (hash and size) at another revision is the same bytes.
+	same := rename(strings.Replace(goodFormula, detRev, otherRev, 1))
+	if _, err := ReadSnapshot(snapshotFS(map[string]string{"ppocr-test": goodFormula, "ppocr-other": same}, `{}`), "test"); err != nil {
+		t.Fatalf("one file pinned at two revisions with one hash: %v", err)
+	}
+	for name, other := range map[string]string{
+		"hash": rename(strings.Replace(goodFormula, detPin, `"path": "det/inference.onnx", "sha256": "`+strings.Repeat("b", 64)+`", "size": 5`, 1)),
+		"size": rename(strings.Replace(goodFormula, detPin, `"path": "det/inference.onnx", "sha256": "`+sha64+`", "size": 6`, 1)),
+	} {
+		fsys := snapshotFS(map[string]string{"ppocr-test": goodFormula, "ppocr-other": other}, `{}`)
+		if _, err := ReadSnapshot(fsys, "test"); err == nil || !strings.Contains(err.Error(), "pinned differently") {
+			t.Errorf("one path with another %s: err = %v", name, err)
+		}
 	}
 }
 
@@ -186,5 +199,22 @@ func TestBuiltinSnapshot(t *testing.T) {
 	b, _ := fs.ReadFile(builtinCatalogue, "catalogue/verification/ocrkit.json")
 	if json.Unmarshal(b, &src) != nil || len(src) != len(Catalogue()) {
 		t.Errorf("verification lists %d models, catalogue offers %d", len(src), len(Catalogue()))
+	}
+}
+
+// Only paddle-page-v1's detector carries its own repository and revision;
+// another pipeline may name an artifact "detector" without them.
+func TestParseFormulaDetectorRepository(t *testing.T) {
+	other := `{"schema": 2, "id": "page-test", "version": "0.1.0", "license": "MIT",
+  "repository": "Owner/repo", "revision": "0123456789abcdef0123456789abcdef01234567",
+  "pipeline": "future-page-v1",
+  "artifacts": {"detector": {"path": "onnx/det.onnx", "sha256": "` + sha64 + `", "size": 3}},
+  "presets": {"default": {"threshold": 0.8}}}`
+	if _, err := ParseFormula("page-test.json", []byte(other)); err != nil {
+		t.Fatalf("another pipeline's detector: %v", err)
+	}
+	withRepo := strings.Replace(other, `"detector": {`, `"detector": {"repository": "Owner/det", "revision": "89abcdef0123456789abcdef0123456789abcdef", `, 1)
+	if _, err := ParseFormula("page-test.json", []byte(withRepo)); err == nil {
+		t.Fatal("accepted an artifact repository outside paddle-page-v1's detector")
 	}
 }

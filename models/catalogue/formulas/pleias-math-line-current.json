@@ -1,0 +1,36 @@
+{
+  "schema": 2,
+  "id": "pleias-math-line-current",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": "PleIAs/Pleias-OCR",
+  "revision": "62cdc1b3e666d80e03c27183315808670ab22a9c",
+  "pipeline": "pleias-math-v1",
+  "artifacts": {
+    "math1d_v2_config": {
+      "path": "onnx/math1d_v2_config.json",
+      "sha256": "d11f6f6aa4214fa8303315c371350f71d01a65655f6fb65bcb5b65fd4cee76a1",
+      "size": 205
+    },
+    "math1d_v2_dec_step_kv": {
+      "path": "onnx/math1d_v2_dec_step_kv.onnx",
+      "sha256": "589a577159cb2a5bdee313d3dc0adea2d39d1d45f27c894ae0535cc79b88af79",
+      "size": 9662621
+    },
+    "math1d_v2_enc": {
+      "path": "onnx/math1d_v2_enc.onnx",
+      "sha256": "4b7103755ea11d83ef076263199f24273d1a80364c951c78de53d686ce09f431",
+      "size": 10997250
+    },
+    "math1d_v2_vocab": {
+      "path": "onnx/math1d_v2_vocab.json",
+      "sha256": "0a58576f6a2a871d52fdc87f79835d587532b5659ef473c01c0343f233475eb1",
+      "size": 45831
+    }
+  },
+  "presets": {
+    "default": {
+      "threshold": 0.8
+    }
+  }
+}
