@@ -65,15 +65,16 @@ Other ONNX models on Hugging Face can be installed, but are not reviewed.
 ocrkit's own pipeline, for pages ocrkit's models do not suit:
 
 ```sh
-ocrkit md -model pleias-printed report.pdf      # printed pages, layout and tables
+ocrkit md -model pleias-document report.pdf     # print, handwriting, maths and tables
+ocrkit md -model pleias-printed report.pdf      # printed pages only, smaller download
 ocrkit text -model pleias-handwriting note.png  # pages of Latin handwriting
 ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
 ```
 
 ## Limits
 
-- The printed reader does not send handwriting or formulas on a page to the
-  handwriting and maths models.
+- `pleias-document` reads handwriting in Latin script only. Pleias's
+  historical-script, music and Engram extras are not included.
 - ocr-formulas' whole-document profiles (Myna, Pleias-OCR, OCRia-nano) do not
   run in ocrkit.
 

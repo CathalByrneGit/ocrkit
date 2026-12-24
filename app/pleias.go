@@ -16,7 +16,7 @@ import (
 type readPageFunc func(img image.Image, number int) (doc.Page, error)
 
 func pleiasPageReader(reader models.PleiasReader, dir string) (readPageFunc, error) {
-	if reader.Pipeline == "pleias-printed-v1" {
+	if reader.Lock != "" || reader.Pipeline == "pleias-printed-v1" {
 		b, err := pleias.OpenBundle(dir)
 		if err != nil {
 			return nil, err
@@ -25,6 +25,7 @@ func pleiasPageReader(reader models.PleiasReader, dir string) (readPageFunc, err
 		if err != nil {
 			return nil, err
 		}
+		e.PrintedOnly = reader.Lock == ""
 		return func(img image.Image, n int) (doc.Page, error) {
 			r, err := e.Read(img)
 			if err != nil {

@@ -58,7 +58,17 @@ func resize(g *gray, w, h int, area bool) *gray {
 		copy(out.Pix, g.Pix)
 		return out
 	}
-	invX, invY := float64(w)/float64(g.W), float64(h)/float64(g.H)
+	return resizeInv(g, w, h, float64(w)/float64(g.W), float64(h)/float64(g.H), area)
+}
+
+// resizeBy is cv2.resize(fx=k, fy=k): the output size is rounded, and the
+// sampling step stays 1/k.
+func resizeBy(g *gray, k float64, area bool) *gray {
+	w, h := max(1, roundEven(float64(g.W)*k)), max(1, roundEven(float64(g.H)*k))
+	return resizeInv(g, w, h, k, k, area)
+}
+
+func resizeInv(g *gray, w, h int, invX, invY float64, area bool) *gray {
 	sx, sy := 1/invX, 1/invY
 	isx, isy := roundEven(sx), roundEven(sy)
 	fast := math.Abs(sx-float64(isx)) < 2.220446049250313e-16 && math.Abs(sy-float64(isy)) < 2.220446049250313e-16

@@ -46,6 +46,9 @@ type Config struct {
 	SingleLineGuard   bool     `json:"single_line_guard"`
 	FlCont            bool     `json:"fl_cont"`
 	RecPix            int      `json:"rec_pix"`
+	PregateThr        float64  `json:"pregate_thr"`
+	AcceptThr         float64  `json:"accept_thr"`
+	ProseSplice       bool     `json:"prose_splice"`
 	NormDarkMicrofilm bool     `json:"norm_dark_microfilm"`
 	RecEmptyFallback  bool     `json:"rec_empty_fallback"`
 	BilingualRecheck  bool     `json:"bilingual_recheck"`
@@ -60,6 +63,7 @@ func defaultConfig() Config {
 		DetDenseThr: 0.60, DetColRuleCut: true, Orient2Thr: 0.9, Orient2Vote: 0.8, Orient2MinLines: 5,
 		RouteWindow: 1, RouteMaxW: 512, HwdetT: 0.5, RelEmbDim: 128, RelBefore: true, RelSpans: true,
 		RelComp: true, RelDecoder: "log_hjml", SingleLineGuard: true, FlCont: true, RecPix: 8192,
+		PregateThr: 0.15, AcceptThr: 0.5, ProseSplice: true,
 		NormDarkMicrofilm: true, RecEmptyFallback: true, BilingualRecheck: true,
 	}
 }
@@ -172,4 +176,21 @@ func (b *Bundle) model(key string) (*onnx.Model, error) {
 	}
 	b.loaded[key] = m
 	return m, nil
+}
+
+// config decodes the bundle file the manifest names for a config key. It
+// reports false when the manifest names none.
+func (b *Bundle) config(key string, v any) (bool, error) {
+	f, ok := b.configs[key]
+	if !ok {
+		return false, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(b.Dir, f))
+	if err != nil {
+		return false, fmt.Errorf("pleias bundle: %w", err)
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return false, fmt.Errorf("pleias bundle: %s: %w", f, err)
+	}
+	return true, nil
 }

@@ -11,7 +11,7 @@ import (
 
 // The engine fixtures, made by testdata/engine/reference.py with
 // Pleias-OCR's own Python.
-var engineFixtures = []string{"dutch", "korean", "arabic", "natural", "gazetteer", "small", "rotated", "strip", "dense", "blankstrip"}
+var engineFixtures = []string{"dutch", "korean", "arabic", "natural", "gazetteer", "small", "rotated", "strip", "dense", "blankstrip", "maths"}
 
 // densePage is reference.py's dense_page: the small page tiled 3 rows by 4
 // columns, a 2 px black rule down each seam between columns.

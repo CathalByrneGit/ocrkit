@@ -32,6 +32,13 @@ func fakeReader(t *testing.T, id, body string) {
 // Every reader ocrkit names is in the built-in catalogue with its pipeline.
 func TestPleiasReadersInCatalogue(t *testing.T) {
 	for _, r := range PleiasReaders {
+		if r.Lock != "" {
+			files, err := lockedFiles(r.Lock)
+			if err != nil || len(files.artifacts) < 15 {
+				t.Errorf("%s: %v", r.ID, err)
+			}
+			continue
+		}
 		f := snapshot.Formulas[r.ID]
 		if f == nil || f.Pipeline != r.Pipeline {
 			t.Errorf("%s: %+v", r.ID, f)
@@ -69,5 +76,26 @@ func TestPleiasDir(t *testing.T) {
 	}
 	if _, err := s.PleiasDir("pleias-auto"); err == nil {
 		t.Fatal("accepted a profile ocrkit does not run")
+	}
+}
+
+// The whole-document profile takes the models and configs of its lock, not
+// the upstream Python beside them.
+func TestPleiasDocumentLock(t *testing.T) {
+	l, err := lockedFiles("pleias-document")
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, a := range l.artifacts {
+		if !strings.HasPrefix(a.Path, "onnx/") || a.SHA256 == "" || a.Size == 0 {
+			t.Errorf("%+v", a)
+		}
+		have[a.Path] = true
+	}
+	for _, p := range []string{"onnx/math1d_v2_enc.onnx", "onnx/linenet_v4.onnx", "onnx/rec_hw_latin.onnx", "onnx/accept_v2.json"} {
+		if !have[p] {
+			t.Errorf("%s is missing", p)
+		}
 	}
 }

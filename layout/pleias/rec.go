@@ -1,8 +1,10 @@
 package pleias
 
 import (
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -12,7 +14,7 @@ import (
 )
 
 // rec.py: greedy CTC line reading with the four printed readers (base,
-// cjk, rtl, world). The handwriting readers arrive in stage 2.
+// cjk, rtl, world), and the handwriting readers in hand.go.
 
 var recGroups = [4]string{"base", "cjk", "rtl", "world"}
 
@@ -241,7 +243,7 @@ func subset(x []float32, ws []int64, W int, sel []int) ([]float32, []int64) {
 // by the reader its script group routes it to, then the empty-line
 // fallback to the base reader and the bilingual recheck. It returns the
 // readings by line index and how many crops were dropped.
-func (e *Engine) readPage(g *gray, boxes []ocr.Rect, quads map[[4]float64]ocr.Quad, rt routing, strip bool) (map[int]read, int, error) {
+func (e *Engine) readPage(g *gray, boxes []ocr.Rect, quads map[[4]float64]ocr.Quad, rt routing, strip bool, hw handPage) (map[int]read, int, error) {
 	cfg := e.cfg
 	type job struct {
 		i int
@@ -342,10 +344,83 @@ func (e *Engine) readPage(g *gray, boxes []ocr.Rect, quads map[[4]float64]ocr.Qu
 		}
 	}
 
+	// Lines the router calls handwriting are read again by the handwriting
+	// reader of their script.
+	setHand := func(i int, text string, conf float64) {
+		r := out[i]
+		r.Text, r.HW, r.Conf = text, true, conf
+		set(i, r)
+	}
+	hand := func(i int) bool { return hw.forced || i < len(rt.Hand) && (hw.page || rt.Hand[i] >= 0.5) }
+	handScore := func(i int) float64 {
+		if i < len(rt.Hand) {
+			return float64(rt.Hand[i])
+		}
+		return 0
+	}
+	stripCrop := func() *gray { return handPrep(stripSub(g, boxes[0])) }
+	if !e.PrintedOnly && e.hasHand() && (len(out) > 0 || strip) {
+		if strip && len(boxes) > 0 {
+			gname := recGroups[group(0)]
+			if (hw.forced || handScore(0) >= 0.5) && e.b.Has("rec_hw_"+handModel[gname]) {
+				rd, err := e.readHand(gname, []*gray{stripCrop()})
+				if err != nil {
+					return nil, 0, err
+				}
+				if pyStrip(rd[0].Text) != "" {
+					setHand(0, rd[0].Text, rd[0].Conf)
+				}
+			}
+		} else if len(out) > 0 {
+			sel := map[string][]int{}
+			keys := slices.Sorted(maps.Keys(out))
+			for _, i := range keys {
+				gname := recGroups[group(i)]
+				if hand(i) && e.b.Has("rec_hw_"+handModel[gname]) {
+					sel[gname] = append(sel[gname], i)
+				}
+			}
+			for _, gname := range recGroups {
+				var ids []int
+				var crops []*gray
+				if gname == "base" && hw.page && len(hw.crops) > 0 {
+					for _, i := range sel[gname] {
+						if c, ok := hw.crops[i]; ok {
+							ids, crops = append(ids, i), append(crops, c)
+						}
+					}
+				} else {
+					s := slices.Clone(sel[gname])
+					sort.SliceStable(s, func(a, b int) bool {
+						p, q := boxes[s[a]], boxes[s[b]]
+						return p.Y0 < q.Y0 || p.Y0 == q.Y0 && p.X0 < q.X0
+					})
+					for _, i := range s {
+						if c, ok := cmap[i]; ok {
+							ids, crops = append(ids, i), append(crops, handPrep(c))
+						}
+					}
+				}
+				if len(ids) == 0 {
+					continue
+				}
+				rd, err := e.readHand(gname, crops)
+				if err != nil {
+					return nil, 0, err
+				}
+				for k, i := range ids {
+					if pyStrip(rd[k].Text) != "" {
+						setHand(i, rd[k].Text, rd[k].Conf)
+					}
+				}
+			}
+		}
+	}
+
 	// Fallback 1: a non-base line read empty or very unsure goes to the
-	// base reader. (The handwriting branch arrives in stage 2.)
+	// handwriting reader if it might be handwriting, else the base reader.
 	if cfg.RecEmptyFallback && len(out) > 0 && has("base") {
-		var fb []int
+		var fb, fbHand []int
 		for _, i := range order {
 			r := out[i]
 			gi := group(i)
@@ -360,8 +435,36 @@ func (e *Engine) readPage(g *gray, boxes []ocr.Rect, quads map[[4]float64]ocr.Qu
 			if i < len(rt.Script) {
 				pb = float64(rt.Script[i][0])
 			}
-			if _, ok := cmap[i]; ok && (empty || pb >= 0.05) {
+			need := 0.50
+			if empty {
+				need = 0.20
+			}
+			_, cropped := cmap[i]
+			if !e.PrintedOnly && e.b.Has("rec_hw_latin") && (hw.forced || handScore(i) >= need) {
+				if cropped || strip && i == 0 {
+					fbHand = append(fbHand, i)
+				}
+			} else if cropped && (empty || pb >= 0.05) {
 				fb = append(fb, i)
+			}
+		}
+		if len(fbHand) > 0 {
+			crops := make([]*gray, len(fbHand))
+			for k, i := range fbHand {
+				if strip && i == 0 {
+					crops[k] = stripCrop()
+				} else {
+					crops[k] = handPrep(cmap[i])
+				}
+			}
+			rd, err := e.readHand("base", crops)
+			if err != nil {
+				return nil, 0, err
+			}
+			for k, i := range fbHand {
+				if pyStrip(rd[k].Text) != "" && (pyStrip(out[i].Text) == "" || rd[k].Conf > out[i].Conf) {
+					setHand(i, rd[k].Text, rd[k].Conf)
+				}
 			}
 		}
 		if len(fb) > 0 {

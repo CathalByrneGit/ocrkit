@@ -22,6 +22,7 @@ import types
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw
 
 
 def load_pleias(src):
@@ -95,12 +96,29 @@ class Recorder:
             return asm(img, lines, regs, *a, **k)
         ocr.layout.assemble_page = asm_w
 
+        maths = ocr.math_reader.apply
 
-def fixture(E, D, ocr, r, gray):
+        def maths_w(img, lines):
+            rec["math_in"] = copy.deepcopy(lines)
+            n = maths(img, lines)
+            rec["math_n"] = n
+            rec["math_out"] = copy.deepcopy(lines)
+            return n
+        ocr.math_reader.apply = maths_w
+
+        ln = ocr.linenet.detect_and_crop
+
+        def ln_w(img, long_side):
+            boxes, poly = ln(img, long_side)
+            rec["linenet"] = (boxes, poly)
+            return boxes, poly
+        ocr.linenet.detect_and_crop = ln_w
+
+
+def fixture(E, D, ocr, r, gray, handwriting="auto"):
     r.rec.clear()
-    res = ocr.predict_image(gray)
+    res = ocr.predict_image(gray, handwriting=handwriting)
     doc = res["json"]
-    assert doc["page"].get("math_lines", 0) == 0, "fixture has maths"
     rc = r.rec
     out = {"gray": hashlib.sha256(np.ascontiguousarray(D.normalize_dark_microfilm(gray)).tobytes()).hexdigest()}
     rot_k = doc["page"].get("rotation", 0) // 90
@@ -127,6 +145,16 @@ def fixture(E, D, ocr, r, gray):
     if "lines" in rc:
         out["lines"] = rc["lines"]
         out["regs"] = rc["regs"]
+    if "math_in" in rc:
+        keys = ("bbox", "quad", "text", "hw", "rconf", "pm", "r5", "src", "fl_draft", "fl_acc_z")
+        out["math_in"] = [{k: l[k] for k in keys if k in l} for l in rc["math_in"]]
+        out["math_out"] = [{k: l[k] for k in keys if k in l} for l in rc["math_out"]]
+        out["math_n"] = rc["math_n"]
+    if "linenet" in rc:
+        boxes, poly = rc["linenet"]
+        out["linenet"] = {"boxes": boxes or [], "crops": [
+            {"i": i, "w": int(c.shape[1]), "sum": int(c.sum(dtype=np.int64)), "sha": hashlib.sha256(c.tobytes()).hexdigest()}
+            for i, c in sorted(poly.items())]}
     out["doc"] = doc
     out["markdown"] = res["markdown"]
     return clean(out), res
@@ -177,7 +205,44 @@ def cv2ops():
                   "out": b64(cv2.dilate(blobs, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 5))))})
     for qs in ((2, 50, 98), (5, 95), (0.5, 80)):
         cases.append({"op": "percentile", "in": b64(img), "q": list(qs), "out": [float(v) for v in np.percentile(img, qs)]})
+    # stage 2: cubic enlargement, a warp onto white, PIL's polygon fill
+    for src, name in ((img, "random"), (stripes, "stripes")):
+        h, w = src.shape
+        for f in (1.6, 2.7, 1.05):
+            nw, nh = int(w * f), int(h * f)
+            cases.append({"op": "resize_cubic", "name": f"{name}/{f}", "in": b64(src), "w": nw, "h": nh,
+                          "out": b64(cv2.resize(src, (nw, nh), interpolation=cv2.INTER_CUBIC))})
+    q2 = np.array([[-3.2, 4.1], [108.0, 1.5], [116.3, 60.2], [2.0, 66.9]], np.float32)
+    for W, H in ((130, 70), (64, 24)):
+        M = cv2.getPerspectiveTransform(q2, np.array([[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]], np.float32))
+        cases.append({"op": "warp_white", "in": b64(big), "src": q2.tolist(), "w": W, "h": H, "m": M.tolist(),
+                      "out": b64(cv2.warpPerspective(big, M, (W, H), borderValue=255))})
+    prng = np.random.default_rng(11)
+    for _ in range(12):
+        W, H = int(prng.integers(20, 200)), int(prng.integers(10, 60))
+        xx = np.linspace(prng.uniform(-4, 4), W + prng.uniform(-4, 4), 24)
+        mid = H / 2 + prng.uniform(-H / 4, H / 4) * np.sin(xx / W * 3) + prng.normal(0, 1, 24)
+        half = prng.uniform(2, H / 2)
+        poly = [(x, y - half) for x, y in zip(xx, mid)] + [(x, y + half) for x, y in zip(xx[::-1], mid[::-1])]
+        mk = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mk).polygon([(float(x), float(y)) for x, y in poly], fill=255)
+        cases.append({"op": "polygon", "w": W, "h": H, "src": [[float(x), float(y)] for x, y in poly],
+                      "out": b64((np.asarray(mk) > 0).astype(np.uint8))})
     return cases
+
+
+def splice_cases(M1):
+    pairs = [
+        ("Énergie $E=mc^{2}$ étudiée", "Énergie E=mc2 étudiée"),
+        ("la mati$\\grave{e}$re $x_{1}$ est donn\u00e9e", "la matière x₁ est donnée"),
+        ("the bound $C_{1}<C_{3}$ for the error", "the bound C₁ < C₃ for the error"),
+        ("oű $a$ est réel et $b$ aussi", "où a est réel et b aussi"),
+        ("Soit $f$ continue sur un intervalle fermé", "Soit f continue sur un intervalle fermé"),
+        ("$x$ completely different prose here", "né zzz qqq"),
+        ("Théorème. Pour tout $n\\geq 1$, la suite est bornée.", "Théorème. Pour tout n ≥ 1, la suite est bornée."),
+        ("Wir zeigen, da$\\beta$ die Loesung fuer alle $t$ gilt", "Wir zeigen, daß die Lösung für alle t gilt"),
+    ]
+    return [{"reading": r, "draft": d, "out": M1.splice_prose(r, d)} for r, d in pairs]
 
 
 def dense_page(small):
@@ -216,12 +281,27 @@ def main():
     pages.append(("rotated", np.ascontiguousarray(np.rot90(d1, -1))))
     pages.append(("dense", dense_page(pages[-2][1])))
     pages.append(("blankstrip", np.full((200, 800), 255, np.uint8)))
+    # Stage 2: maths, and pages read as handwriting. invoice.png is the
+    # review page beside the line fixtures.
+    inv = cv2.imread(os.path.join(a.out, "..", "readers", "invoice.png"), cv2.IMREAD_GRAYSCALE)
+    pages.append(("maths", rd("08_english_scientific_math.jpg")))
+    forced = [("handpage", inv), ("handcolumns", pages[5][1]),
+              ("handstrip", cv2.imread(os.path.join(a.out, "..", "readers", "hw.png"), cv2.IMREAD_GRAYSCALE))]
+    for name, g in forced:
+        if not want(name):
+            continue
+        rec, _ = fixture(E, D, ocr, r, g, handwriting=True)
+        with open(os.path.join(a.out, name + ".json"), "w") as f:
+            json.dump(rec, f, ensure_ascii=False)
+        print(name, g.shape, "elements", len(rec["doc"]["elements"]))
     done = {}
     for name, g in pages:
         if not want(name) and not (name == "natural" and want("strip")):
             continue
         rec, _ = fixture(E, D, ocr, r, g)
         done[name] = rec
+        if name == "maths":
+            print("math lines", rec["math_n"], "continued", sum(1 for e in rec["doc"]["elements"] for l in e.get("lines", []) if isinstance(l, dict) and l.get("cont")))
         if name not in ("rotated", "dense", "blankstrip"):  # the Go tests make these themselves
             cv2.imwrite(os.path.join(a.out, name + ".png"), g)
         with open(os.path.join(a.out, name + ".json"), "w") as f:
@@ -231,6 +311,10 @@ def main():
         if want("cv2ops"):
             with open(os.path.join(a.out, "cv2ops.json"), "w") as f:
                 json.dump(cv2ops(), f)
+        if want("splice"):
+            import pleias_ocr.math1d as M1
+            with open(os.path.join(a.out, "splice.json"), "w") as f:
+                json.dump(splice_cases(M1), f, ensure_ascii=False)
         return
     # strip: the longest detected line of the natural-history page
     nat = pages[0][1]

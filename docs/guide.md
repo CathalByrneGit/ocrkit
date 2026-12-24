@@ -209,19 +209,21 @@ one in brackets applies to models you install yourself or give with
 
 ### Pleias readers
 
-`-model` also accepts four readers ported to Go from Pleias-OCR. Each
+`-model` also accepts readers ported to Go from Pleias-OCR. Each
 downloads its files on first use (or `ocrkit models pull <id>`), checked
 against the hashes in ocr-formulas. `-det/-rec/-dict` and the detector
 settings do not apply to them; lines under 0.8 confidence are flagged.
 
 | `-model` | Input | Notes |
 | --- | --- | --- |
-| `pleias-printed` | pages | printed text in several scripts, orientation, layout, tables |
+| `pleias-document` | pages | Pleias-OCR's whole page pipeline: printed text in several scripts, handwriting and maths sent to their own readers, orientation, layout, tables; about 90 MB |
+| `pleias-printed` | pages | the same, reading everything as print |
 | `pleias-handwriting` | pages | finds lines with LineNet, reads Latin handwriting |
 | `pleias-handwriting-line` | a 64 px high crop, 8 to 4096 px wide | Latin handwriting |
 | `pleias-math-line` | a 96 px high crop, 16 to 2048 px wide | one formula as LaTeX |
 
-The line readers match Pleias's Python on its sample crops. On printed
+The line readers match Pleias's Python on its sample crops, and
+`pleias-document` matches its elements and Markdown on the test pages. On printed
 text the handwriting reader can confuse symbols, such as € with £. They
 are CLI and MCP options; the web and terminal UIs do not list them.
 

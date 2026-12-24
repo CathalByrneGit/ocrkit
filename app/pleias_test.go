@@ -38,6 +38,7 @@ func TestProcessPleiasReaders(t *testing.T) {
 	for _, c := range []struct{ model, file, want string }{
 		{"pleias-printed", "../models/testdata/review/invoice.png", "| A-100 | Steel bracket | 4 |"},
 		{"pleias-handwriting", "../models/testdata/review/invoice.png", "INV-2026-0042"},
+		{"pleias-document", "../layout/pleias/testdata/engine/maths.png", `$V(r)<\frac`},
 		{"pleias-handwriting-line", "../layout/pleias/testdata/readers/hw.png", "Invoice 12345"},
 		{"pleias-math-line", "../layout/pleias/testdata/readers/math.png", "$$x+2=42$$"},
 	} {

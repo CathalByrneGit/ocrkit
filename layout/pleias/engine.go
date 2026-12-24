@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 
 	onnx "github.com/CathalByrneGit/goonnx"
 	"github.com/CathalByrneGit/ocrkit/doc"
@@ -18,6 +19,14 @@ type Engine struct {
 	b   *Bundle
 	cfg Config
 	rel *Model
+
+	// PrintedOnly reads every line as print, even when the bundle holds the
+	// handwriting and maths models. Set it before the first Read.
+	PrintedOnly bool
+
+	mathOnce sync.Once
+	maths    *mathReader // nil when the bundle has no maths models
+	mathErr  error
 }
 
 // NewEngine makes an engine on an opened bundle, loading rel2 now and the
@@ -136,9 +145,14 @@ func countTextRows(boxes []ocr.Rect, width int) int {
 }
 
 // Read reads one page: script, handwriting and single-line detection all
-// automatic. (The handwriting readers, LineNet and maths arrive in stage
-// 2; until then every line is read as print.)
-func (e *Engine) Read(img image.Image) (*PageResult, error) {
+// automatic.
+func (e *Engine) Read(img image.Image) (*PageResult, error) { return e.read(img, false) }
+
+// ReadHandwritten reads a page known to be handwritten: lines come from
+// LineNet and are read by the handwriting readers, and no line is maths.
+func (e *Engine) ReadHandwritten(img image.Image) (*PageResult, error) { return e.read(img, true) }
+
+func (e *Engine) read(img image.Image, forced bool) (*PageResult, error) {
 	cfg := e.cfg
 	g := toGray(Gray(img))
 	inW, inH := g.W, g.H
@@ -200,7 +214,23 @@ func (e *Engine) Read(img image.Image) (*PageResult, error) {
 		boxes, rt = kb, kr
 	}
 
-	reads, _, err := e.readPage(g, boxes, quads, rt, strip)
+	// A handwritten page is cut into lines by LineNet, not the detector.
+	var hw handPage
+	if !strip && !e.PrintedOnly && e.b.Has("linenet") && (forced || float64(rt.DocHM[0]) >= cfg.HwdetT && rt.DocHM[1] < 0.5) {
+		lb, crops, err := e.linePage(g)
+		if err != nil {
+			return nil, err
+		}
+		if len(lb) > 0 {
+			boxes, hw.page, hw.crops = lb, true, crops
+			if rt, err = e.route(g, boxes, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	hw.forced = forced
+
+	reads, _, err := e.readPage(g, boxes, quads, rt, strip, hw)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +244,17 @@ func (e *Engine) Read(img image.Image) (*PageResult, error) {
 		if !ok {
 			q = ocr.Quad{{X: b.X0, Y: b.Y0}, {X: b.X1, Y: b.Y0}, {X: b.X1, Y: b.Y1}, {X: b.X0, Y: b.Y1}}
 		}
-		lines = append(lines, pageLine{BBox: b, Quad: q, Text: pyStrip(r.Text), HW: r.HW, Conf: r.Conf, Emb: r.Emb})
+		l := pageLine{BBox: b, Quad: q, Text: pyStrip(r.Text), HW: r.HW, Conf: r.Conf, Emb: r.Emb, Order: i}
+		if i < len(rt.Math) {
+			l.PM = float64(rt.Math[i])
+			l.Maths = l.PM >= 0.5 || argmaxRow(rt.Script[i][:]) == 4
+		}
+		lines = append(lines, l)
+	}
+	if !forced && !e.PrintedOnly {
+		if _, err := e.applyMath(g, lines); err != nil {
+			return nil, err
+		}
 	}
 
 	var els []Element
@@ -235,7 +275,11 @@ func (e *Engine) Read(img image.Image) (*PageResult, error) {
 			els = []Element{{ID: "e0", Type: "paragraph", Ink: ink, Text: l.Text, BBox: l.BBox, Lines: []int{0}}}
 		}
 	} else {
-		if els, lines, err = e.rel.assemble(g, lines, regs); err != nil {
+		opts := assembleOpts{lineOrder: hw.page}
+		if opts.cont, err = e.mathContinuation(g); err != nil {
+			return nil, err
+		}
+		if els, lines, err = e.rel.assemble(g, lines, regs, opts); err != nil {
 			return nil, err
 		}
 		res.Elements = elementsJSON(els, lines, g.W, g.H)

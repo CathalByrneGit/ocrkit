@@ -66,7 +66,7 @@ func TestReadPageFixtures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g, f := loadEngineFixture(t, name)
 			boxes, quads, rt := fixtureReadInputs(name, f)
-			reads, dropped, err := e.readPage(upright(t, g, f), boxes, quads, rt, isStripFx(name))
+			reads, dropped, err := e.readPage(upright(t, g, f), boxes, quads, rt, isStripFx(name), handPage{})
 			if err != nil {
 				t.Fatal(err)
 			}
