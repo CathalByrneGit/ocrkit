@@ -59,9 +59,21 @@ Japanese, Korean, Cyrillic, Greek, Arabic, Indic and Thai scripts. Their
 definitions come from [ocr-formulas](https://github.com/CathalByrneGit/ocr-formulas).
 Other ONNX models on Hugging Face can be installed, but are not reviewed.
 
+## Pleias readers
+
+[Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) models can replace
+ocrkit's own pipeline, for pages ocrkit's models do not suit:
+
+```sh
+ocrkit md -model pleias-printed report.pdf      # printed pages, layout and tables
+ocrkit text -model pleias-handwriting note.png  # pages of Latin handwriting
+ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
+```
+
 ## Limits
 
-- Handwriting and maths are not supported.
+- The printed reader does not send handwriting or formulas on a page to the
+  handwriting and maths models.
 - ocr-formulas' whole-document profiles (Myna, Pleias-OCR, OCRia-nano) do not
   run in ocrkit.
 

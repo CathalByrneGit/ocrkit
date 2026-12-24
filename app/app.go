@@ -41,6 +41,9 @@ type Result struct {
 // Process runs the full pipeline.
 func Process(store *models.Store, req Request) (*Result, error) {
 	start := time.Now()
+	if r, ok := models.LookupPleiasReader(req.Spec.Model); ok {
+		return processPleias(store, req, r, start)
+	}
 	var tables *pleias.Model
 	if req.Settings.withDefaults().Layout == "pleias" { // before any OCR, so a missing model fails fast
 		var err error
@@ -88,6 +91,13 @@ func Process(store *models.Store, req Request) (*Result, error) {
 			doc.MergeTables(&d.Pages[i], tb)
 		}
 	}
+	r := finish(d, req, st, pages, start)
+	r.Model = eng.Info()
+	return r, nil
+}
+
+// finish extracts from a read document and renders it.
+func finish(d *doc.Document, req Request, st Settings, pages []image.Image, start time.Time) *Result {
 	opt := doc.DefaultExtractOptions()
 	opt.DayFirst = req.DayFirst
 	opt.ReviewBelow = st.ReviewBelow
@@ -98,7 +108,6 @@ func Process(store *models.Store, req Request) (*Result, error) {
 		Extraction: doc.Extract(d, req.Schema, opt),
 		Elapsed:    time.Since(start),
 		Settings:   st,
-		Model:      eng.Info(),
 		Pages:      pages,
-	}, nil
+	}
 }

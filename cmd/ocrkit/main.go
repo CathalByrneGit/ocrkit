@@ -358,6 +358,10 @@ func runModels(store *models.Store, args []string) error {
 				}
 			}
 		}
+		fmt.Fprintln(tw, "\nPLEIAS READERS (-model)\tREADS")
+		for _, r := range models.PleiasReaders {
+			fmt.Fprintf(tw, "%s\t%s\n", r.ID, r.About)
+		}
 		if ok, _ := store.ModelReady(models.TablesID); ok {
 			fmt.Fprintf(tw, "\ntables: Pleias tables (-layout pleias) downloaded, 16 MB; remove with ocrkit models rm %s\n", models.TablesID)
 		}

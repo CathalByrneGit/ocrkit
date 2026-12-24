@@ -207,6 +207,24 @@ The first default is `paddle-page-v1`'s, used by every reviewed model; the
 one in brackets applies to models you install yourself or give with
 `-det/-rec/-dict`. A setting left at its default follows the model.
 
+### Pleias readers
+
+`-model` also accepts four readers ported to Go from Pleias-OCR. Each
+downloads its files on first use (or `ocrkit models pull <id>`), checked
+against the hashes in ocr-formulas. `-det/-rec/-dict` and the detector
+settings do not apply to them; lines under 0.8 confidence are flagged.
+
+| `-model` | Input | Notes |
+| --- | --- | --- |
+| `pleias-printed` | pages | printed text in several scripts, orientation, layout, tables |
+| `pleias-handwriting` | pages | finds lines with LineNet, reads Latin handwriting |
+| `pleias-handwriting-line` | a 64 px high crop, 8 to 4096 px wide | Latin handwriting |
+| `pleias-math-line` | a 96 px high crop, 16 to 2048 px wide | one formula as LaTeX |
+
+The line readers match Pleias's Python on its sample crops. On printed
+text the handwriting reader can confuse symbols, such as € with £. They
+are CLI and MCP options; the web and terminal UIs do not list them.
+
 ### Tables
 
 By default ocrkit builds tables from where text sits on the page. That
