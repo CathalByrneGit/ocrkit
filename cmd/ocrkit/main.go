@@ -361,7 +361,7 @@ func runModels(store *models.Store, args []string) error {
 		if ok, _ := store.ModelReady(models.TablesID); ok {
 			fmt.Fprintf(tw, "\ntables: Pleias tables (-layout pleias) downloaded, 16 MB; remove with ocrkit models rm %s\n", models.TablesID)
 		}
-		fmt.Fprintf(tw, "\nreviewed: runs fully in ocrkit; READ RIGHT is strings read right on two test invoices (see README)\nmodel list: %s (ocrkit models update fetches the latest)\ncache: %s\n", models.CatalogueSource(), store.CacheDir())
+		fmt.Fprintf(tw, "\nreviewed: runs fully in ocrkit; READ RIGHT is strings read right on two test invoices (see docs/guide.md)\nmodel list: %s (ocrkit models update fetches the latest)\ncache: %s\n", models.CatalogueSource(), store.CacheDir())
 	case "update":
 		ref := ""
 		if len(args) > 1 {
