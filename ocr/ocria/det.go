@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	onnx "github.com/CathalByrneGit/goonnx"
+	"github.com/CathalByrneGit/ocrkit/internal/cv"
 )
 
 // quad is a line's corners: top left, top right, bottom right, bottom left,
@@ -144,26 +145,26 @@ func (d *detector) at(m *img, longSide int) ([]quad, float64, []quad, error) {
 		mask[i] = p > d.thresh
 	}
 	var boxes []quad
-	for _, c := range components4(mask, pw, ph) {
-		if len(c.pixels) < 2 {
+	for _, c := range cv.Components4(mask, pw, ph) {
+		if len(c.Pixels) < 2 {
 			continue
 		}
 		sum := 0.0
-		for _, p := range c.pixels {
+		for _, p := range c.Pixels {
 			sum += float64(prob[p])
 		}
-		if float32(sum/float64(len(c.pixels))) < detMinScore {
+		if float32(sum/float64(len(c.Pixels))) < detMinScore {
 			continue
 		}
 		// the hull of the region's cells: each row's first and last
-		rows := c.y1 - c.y0 + 1
+		rows := c.Y1 - c.Y0 + 1
 		lo, hi := make([]int, rows), make([]int, rows)
 		for i := range lo {
 			lo[i] = pw
 			hi[i] = -1
 		}
-		for _, p := range c.pixels {
-			x, y := p%pw, p/pw-c.y0
+		for _, p := range c.Pixels {
+			x, y := p%pw, p/pw-c.Y0
 			lo[y], hi[y] = min(lo[y], x), max(hi[y], x)
 		}
 		var pts [][2]float32
@@ -171,7 +172,7 @@ func (d *detector) at(m *img, longSide int) ([]quad, float64, []quad, error) {
 			if hi[i] < 0 {
 				continue
 			}
-			y := float32(c.y0 + i)
+			y := float32(c.Y0 + i)
 			x0, x1 := float32(lo[i]), float32(hi[i])+1
 			for _, p := range [][2]float32{{x0, y}, {x0, y + 1}, {x1, y}, {x1, y + 1}} {
 				pts = append(pts, [2]float32{p[0] * stride, p[1] * stride})
@@ -232,8 +233,8 @@ func faintBoxes(prob []float32, mask []bool, pw, ph int, toImg func(x, y int) (f
 		q    quad
 	}
 	var cands []cand
-	for _, c := range components4(weak, pw, ph) {
-		inLine := slices.ContainsFunc(c.pixels, func(p int) bool {
+	for _, c := range cv.Components4(weak, pw, ph) {
+		inLine := slices.ContainsFunc(c.Pixels, func(p int) bool {
 			if !mask[p] {
 				return false
 			}
@@ -246,8 +247,8 @@ func faintBoxes(prob []float32, mask []bool, pw, ph int, toImg func(x, y int) (f
 		if inLine {
 			continue
 		}
-		x0, y0 := toImg(c.x0, c.y0)
-		x1, y1 := toImg(c.x1+1, c.y1+1)
+		x0, y0 := toImg(c.X0, c.Y0)
+		x1, y1 := toImg(c.X1+1, c.Y1+1)
 		cy := (y0 + y1) / 2
 		// the row: a level line whose middle half holds the region's centre
 		var row *box
@@ -279,7 +280,7 @@ func faintBoxes(prob []float32, mask []bool, pw, ph int, toImg func(x, y int) (f
 			continue
 		}
 		var peak float32
-		for _, p := range c.pixels {
+		for _, p := range c.Pixels {
 			peak = max(peak, prob[p])
 		}
 		cands = append(cands, cand{peak, quad{{bx0, by0}, {bx1, by0}, {bx1, by1}, {bx0, by1}}})

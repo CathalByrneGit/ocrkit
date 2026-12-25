@@ -19,6 +19,10 @@ the original. The OCRia-nano models are not part of this repository and are
 not open source: they are downloaded only for a user who accepts the
 OCRia-nano Model License.
 
+ocr/myna is a Go port of parts of myna-ocr 1.0.0
+(https://pypi.org/project/myna-ocr/, Apache License 2.0), translated from
+Python to Go. Its model files are not part of this repository.
+
 OCR, layout and table models are downloaded from Hugging Face under their
 own licences; see each model's repository.
 

@@ -9,6 +9,8 @@ import (
 	"image"
 	"math"
 	"sync"
+
+	"github.com/CathalByrneGit/ocrkit/internal/cv"
 )
 
 // img is an interleaved 8-bit image of ch channels.
@@ -90,182 +92,14 @@ func (m *img) rot90(k int) *img {
 	return m.rot90(1).rot90(2)
 }
 
-// The resizers and warp below follow OpenCV's fixed-point arithmetic.
+func (m *img) view() cv.Image { return cv.Image{W: m.w, H: m.h, Ch: m.ch, Pix: m.pix} }
 
-const resizeOne = 1 << 11
+func fromCV(m cv.Image) *img { return &img{w: m.W, h: m.H, ch: m.Ch, pix: m.Pix} }
 
-func cvRound(v float64) int { return int(math.RoundToEven(v)) }
+func resizeArea(m *img, w, h int) *img   { return fromCV(cv.ResizeArea(m.view(), w, h)) }
+func resizeLinear(m *img, w, h int) *img { return fromCV(cv.ResizeLinear(m.view(), w, h)) }
 
-func satShort(v float32) int32 {
-	return int32(min(max(cvRound(float64(v)), math.MinInt16), math.MaxInt16))
-}
-
-type tap struct {
-	src    int
-	a0, a1 int32
-}
-
-func linearTaps(src, dst int, area bool) []tap {
-	inv := float64(dst) / float64(src)
-	scale := 1 / inv
-	out := make([]tap, dst)
-	for d := range out {
-		var sx int
-		var f float32
-		if area {
-			sx = int(math.Floor(float64(d) * scale))
-			f = float32(float64(d+1) - float64(sx+1)*inv)
-			if f <= 0 {
-				f = 0
-			} else {
-				f -= float32(math.Floor(float64(f)))
-			}
-		} else {
-			fx := float32((float64(d)+0.5)*scale - 0.5)
-			fl := float32(math.Floor(float64(fx)))
-			sx, f = int(fl), fx-fl
-		}
-		if sx < 0 {
-			sx, f = 0, 0
-		}
-		if sx >= src-1 {
-			sx, f = src-1, 0
-		}
-		out[d] = tap{sx, satShort((1 - f) * resizeOne), satShort(f * resizeOne)}
-	}
-	return out
-}
-
-func resizeTaps(m *img, w, h int, area bool) *img {
-	xt, yt := linearTaps(m.w, w, area), linearTaps(m.h, h, area)
-	ch := m.ch
-	rows := make([][]int32, m.h)
-	row := func(y int) []int32 {
-		if rows[y] != nil {
-			return rows[y]
-		}
-		r := make([]int32, w*ch)
-		line := m.pix[y*m.w*ch:]
-		for dx, t := range xt {
-			for c := range ch {
-				s0 := int32(line[t.src*ch+c])
-				if t.src+1 < m.w {
-					r[dx*ch+c] = s0*t.a0 + int32(line[(t.src+1)*ch+c])*t.a1
-				} else {
-					r[dx*ch+c] = s0 * resizeOne
-				}
-			}
-		}
-		rows[y] = r
-		return r
-	}
-	out := newImg(w, h, ch)
-	for dy, t := range yt {
-		r0, r1 := row(t.src), row(min(t.src+1, m.h-1))
-		o := out.pix[dy*w*ch:]
-		for i := range w * ch {
-			v := (int64(r0[i])*int64(t.a0) + int64(r1[i])*int64(t.a1) + 1<<21) >> 22
-			o[i] = byte(min(max(v, 0), 255))
-		}
-	}
-	return out
-}
-
-func resizeLinear(m *img, w, h int) *img {
-	if w == m.w && h == m.h {
-		return m
-	}
-	return resizeTaps(m, w, h, false)
-}
-
-type areaTap struct {
-	src   int
-	alpha float32
-}
-
-func areaTab(src, dst int, scale float64) [][]areaTap {
-	out := make([][]areaTap, dst)
-	for d := range out {
-		f1 := float64(d) * scale
-		f2 := f1 + scale
-		cell := math.Min(scale, float64(src)-f1)
-		s2 := min(int(math.Floor(f2)), src-1)
-		s1 := min(int(math.Ceil(f1)), s2)
-		var t []areaTap
-		if float64(s1)-f1 > 1e-3 {
-			t = append(t, areaTap{s1 - 1, float32((float64(s1) - f1) / cell)})
-		}
-		for s := s1; s < s2; s++ {
-			t = append(t, areaTap{s, float32(1 / cell)})
-		}
-		if f2-float64(s2) > 1e-3 {
-			t = append(t, areaTap{s2, float32(math.Min(math.Min(f2-float64(s2), 1), cell) / cell)})
-		}
-		out[d] = t
-	}
-	return out
-}
-
-// resizeArea is OpenCV's INTER_AREA.
-func resizeArea(m *img, w, h int) *img {
-	if w == m.w && h == m.h {
-		return m
-	}
-	sx, sy := float64(m.w)/float64(w), float64(m.h)/float64(h)
-	if sx < 1 || sy < 1 {
-		return resizeTaps(m, w, h, true)
-	}
-	ch := m.ch
-	out := newImg(w, h, ch)
-	if kx, ky := int(math.Round(sx)), int(math.Round(sy)); math.Abs(sx-float64(kx)) < 0x1p-52 && math.Abs(sy-float64(ky)) < 0x1p-52 {
-		area := kx * ky
-		for dy := range h {
-			for dx := range w {
-				for c := range ch {
-					s := 0
-					for yy := range ky {
-						for xx := range kx {
-							s += int(m.pix[((dy*ky+yy)*m.w+dx*kx+xx)*ch+c])
-						}
-					}
-					v := (s + 2) >> 2
-					if area != 4 {
-						v = cvRound(float64(s) * float64(1/float32(area)))
-					}
-					out.pix[(dy*w+dx)*ch+c] = byte(min(v, 255))
-				}
-			}
-		}
-		return out
-	}
-	xt, yt := areaTab(m.w, w, sx), areaTab(m.h, h, sy)
-	buf, sum, have := make([]float32, w*ch), make([]float32, w*ch), -1
-	for dy, taps := range yt {
-		clear(sum)
-		for _, t := range taps {
-			if have != t.src {
-				clear(buf)
-				line := m.pix[t.src*m.w*ch:]
-				for dx, xs := range xt {
-					for _, a := range xs {
-						for c := range ch {
-							buf[dx*ch+c] += float32(float32(line[a.src*ch+c]) * a.alpha)
-						}
-					}
-				}
-				have = t.src
-			}
-			for i, v := range buf {
-				sum[i] += float32(v * t.alpha)
-			}
-		}
-		o := out.pix[dy*w*ch:]
-		for i, s := range sum {
-			o[i] = byte(min(max(cvRound(float64(s)), 0), 255))
-		}
-	}
-	return out
-}
+// The warp below follows OpenCV's fixed-point arithmetic.
 
 // perspective solves the homography taking the src corners to the dst ones.
 func perspective(src, dst quad) [9]float64 {
@@ -346,7 +180,7 @@ var bicubicTab = sync.OnceValue(func() [][16]int32 {
 			for i := range 4 {
 				for j := range 4 {
 					v := float32(vy[i] * vx[j])
-					t[i*4+j] = satShort(v * remapScale)
+					t[i*4+j] = cv.SatShort(v * remapScale)
 					sum += t[i*4+j]
 				}
 			}
@@ -387,8 +221,8 @@ func warpCubic(m *img, h [9]float64, w, ht int) *img {
 			if ww != 0 {
 				ww = interTab / ww
 			}
-			xi := cvRound(min(max(x0*ww, math.MinInt32), math.MaxInt32))
-			yi := cvRound(min(max(y0*ww, math.MinInt32), math.MaxInt32))
+			xi := cv.Round(min(max(x0*ww, math.MinInt32), math.MaxInt32))
+			yi := cv.Round(min(max(y0*ww, math.MinInt32), math.MaxInt32))
 			sx, sy := xi>>interBits, yi>>interBits
 			wt := &tab[(yi&(interTab-1))*interTab+(xi&(interTab-1))]
 			var sum [4]int64
@@ -408,53 +242,6 @@ func warpCubic(m *img, h [9]float64, w, ht int) *img {
 				o[c] = byte(min(max((sum[c]+1<<14)>>15, 0), 255))
 			}
 		}
-	}
-	return out
-}
-
-type component struct {
-	x0, y0, x1, y1 int
-	pixels         []int // y*w+x
-}
-
-// components4 finds the 4-connected regions of a mask.
-func components4(mask []bool, w, h int) []component {
-	seen := make([]bool, w*h)
-	var out []component
-	var stack []int
-	for start := range w * h {
-		if !mask[start] || seen[start] {
-			continue
-		}
-		seen[start] = true
-		stack = append(stack[:0], start)
-		c := component{x0: w, y0: h}
-		visit := func(q int) {
-			if mask[q] && !seen[q] {
-				seen[q] = true
-				stack = append(stack, q)
-			}
-		}
-		for len(stack) > 0 {
-			p := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			x, y := p%w, p/w
-			c.x0, c.y0, c.x1, c.y1 = min(c.x0, x), min(c.y0, y), max(c.x1, x), max(c.y1, y)
-			c.pixels = append(c.pixels, p)
-			if x > 0 {
-				visit(p - 1)
-			}
-			if x+1 < w {
-				visit(p + 1)
-			}
-			if y > 0 {
-				visit(p - w)
-			}
-			if y+1 < h {
-				visit(p + w)
-			}
-		}
-		out = append(out, c)
 	}
 	return out
 }
