@@ -4,6 +4,8 @@
     python reference.py pages MODELS page.png... > detect_pages.json
     python reference.py crops          > crop_ops.json     (no model; also writes strips.png)
     python reference.py recognize MODELS page.png... > read_pages.json
+    python reference.py scripts                       (writes scripts.png)
+    python reference.py lines MODELS page.png...   > route_pages.json
 """
 import json
 import sys
@@ -131,6 +133,55 @@ def recognize(models, paths):
     return res
 
 
+def scripts():
+    """A page of several scripts in DejaVu and FreeSerif, for the routing reference."""
+    from PIL import Image, ImageDraw, ImageFont
+    free = "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"
+    img = Image.new("L", (1000, 760), 255)
+    d_ = ImageDraw.Draw(img)
+    rows = ["The quarterly report was filed on 14 March 2019.", "Ο καιρός σήμερα είναι πολύ καλός στην Αθήνα.",
+            "हिन्दी भारत की राजभाषा है और 2019 में", "தமிழ் ஒரு செம்மொழி ஆகும் மற்றும்",
+            "ภาษาไทยเป็นภาษาราชการของประเทศ", "Հայաստանի մայրաքաղաքը Երևանն է",
+            "ירושלים היא בירת המדינה מאז", "Invoice total: 1,284.50 EUR (net 30 days)",
+            "বাংলা ভাষা বাংলাদেশের রাষ্ট্রভাষা", "ქართული ენა საქართველოს სახელმწიფო ენაა"]
+    for i, t in enumerate(rows):
+        d_.text((60, 40 + 68 * i), t, font=ImageFont.truetype(free, 30), fill=0)
+    d_.rectangle((60, 718, 560, 752), fill=110)
+    d_.text((72, 720), "White type on a grey band 2024", font=ImageFont.truetype(free, 26), fill=245)
+    img.save("scripts.png")
+    # light type on a textured mid-grey ground: read twice, once flipped
+    import numpy as np
+    rng = np.random.default_rng(11)
+    g = np.full((330, 900), 150, np.uint8)
+    g[rng.random(g.shape) < 0.03] = 40
+    img = Image.fromarray(g)
+    d_ = ImageDraw.Draw(img)
+    for i, t in enumerate(("Opening hours: Monday to Friday", "Fresh bread baked every morning", "Please ring the bell and wait",
+                           "Established 1897 in Galway")):
+        d_.text((60, 30 + 74 * i), t, font=ImageFont.truetype(free, 40 - 4 * i), fill=235)
+    img.save("textured.png")
+
+
+def lines(models, paths):
+    """The whole line stage (Converter.ocr_segments), with the lexicons, language model and script fix off."""
+    import os
+    for k in ("MYNA_LEX", "MYNA_LEXW", "MYNA_CHARLM", "MYNA_SCRIPTFIX", "MYNA_HW_LEX"):
+        os.environ[k] = "0"
+    import cv2
+    from myna_ocr.pipeline import Converter
+    conv = Converter(models, threads=1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        segs = conv.ocr_segments(g)
+        res.append({"page": os.path.abspath(p).split("/ocrkit/")[-1], "lines": [
+            {"text": s.text, "box": [round(float(v), 1) for v in s.box], "conf": round(float(s.conf), 5), "hw": bool(s.hw),
+             "src": conv._ocr_geo[s.line][4],
+             "words": [[round(float(v), 1) for v in b] + [t] for b, t in s.words],
+             "alt": s.alt[0] if getattr(s, "alt", None) else ""} for s in segs]})
+    return res
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -170,6 +221,8 @@ def pages(models, paths):
 
 if __name__ == "__main__":
     what = sys.argv[1]
+    if what == "scripts":
+        sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else \
-        {"pages": pages, "recognize": recognize}[what](sys.argv[2], sys.argv[3:])
+        {"pages": pages, "recognize": recognize, "lines": lines}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))
