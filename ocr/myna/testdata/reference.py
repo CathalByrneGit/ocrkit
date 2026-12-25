@@ -8,6 +8,8 @@
     python reference.py repairs MODELS             > repair_ops.json
     python reference.py scripts                       (writes scripts.png)
     python reference.py lines MODELS page.png...   > route_pages.json
+    python reference.py ruled                         (writes ruled.png)
+    python reference.py layout MODELS page.png...  > layout_pages.json
 """
 import json
 import sys
@@ -259,6 +261,67 @@ def repairs(models):
             "pages": [{"in": p, "out": scriptfix.fix_page_cedilla(p)} for p in pages]}
 
 
+def ruled():
+    """A heading, a paragraph, a ruled table with a shaded head and a list, for the layout reference."""
+    from PIL import Image, ImageDraw, ImageFont
+    free = "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"
+    img = Image.new("L", (900, 1100), 255)
+    d_ = ImageDraw.Draw(img)
+    f = lambda n: ImageFont.truetype(free, n)
+    d_.text((60, 50), "Annual Report of the Harbour Board", font=f(34), fill=0)
+    for i, t in enumerate(("The board met twelve times during the year and approved", "the works set out in the table below, together with the",
+                           "maintenance of the north pier and the lighthouse.")):
+        d_.text((60, 130 + 32 * i), t, font=f(22), fill=0)
+    d_.rectangle((60, 260, 840, 300), fill=170)
+    rows = [("Work", "Year", "Cost"), ("North pier", "1897", "1,250"), ("Lighthouse", "1898", "980"),
+            ("Dredging", "1899", "2,400"), ("Slipway", "1901", "310")]
+    for i, r in enumerate(rows):
+        for x, t in zip((75, 460, 660), r):
+            d_.text((x, 268 + 42 * i), t, font=f(22), fill=0)
+    for i in range(len(rows) + 1):
+        d_.line((60, 260 + 42 * i - 2, 840, 260 + 42 * i - 2), fill=0, width=2)
+    for x in (60, 440, 640, 840):
+        d_.line((x, 258, x, 258 + 42 * len(rows)), fill=0, width=2)
+    d_.text((60, 520), "Matters carried forward:", font=f(24), fill=0)
+    for i, t in enumerate(("• Repair of the sea wall", "• Purchase of a new crane", "• Audit of the harbour dues")):
+        d_.text((80, 565 + 36 * i), t, font=f(22), fill=0)
+    d_.text((420, 1050), "- 7 -", font=f(20), fill=0)
+    img.save("ruled.png")
+
+
+def layout(models, paths):
+    """Ruling lines and WordGraph's blocks over the line stage's segments."""
+    import os
+    import cv2
+    from myna_ocr.pipeline import Converter
+    from myna_ocr.rules import find_rules
+    from myna_ocr import wordgraph as WG, structure as S
+    conv = Converter(models, threads=1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        segs = conv.ocr_segments(g)
+        H, W = g.shape
+        sb = np.array([s.box[:4] for s in segs], np.float32).reshape(-1, 4)
+        hr, vr = find_rules(g, float(np.median(sb[:, 3] - sb[:, 1])), sb)
+        zh = any(s.wspaced is not None for s in segs)
+        num = lambda v: [float(x) for x in v]
+        words = lambda ws: [num(b) + [t] for b, t in ws]
+        one = {"page": os.path.abspath(p).split("/ocrkit/")[-1], "width": W, "height": H, "zh": zh,
+               "segs": [{"text": s.text, "box": num(s.box), "size": float(s.size), "line": s.line, "words": words(s.words),
+                         "spaced": words(s.wspaced) if s.wspaced is not None else None} for s in segs],
+               "hr": hr.tolist(), "vr": vr.tolist()}
+        st = conv.structure_zh if zh and conv.structure_zh is not None else conv.structure
+        one["blocks"] = [{"label": b.label, "segs": [int(i) for i in b.segs]} for b in st.blocks(segs, W, H, (hr, vr))]
+        if "ruled" in p:
+            ws, _ = S._words(segs)
+            f, ids, nb, nbm, ef = WG.prepare(ws, W, H, (hr, vr))
+            one["feats"] = f.ravel().tolist(); one["ids"] = ids.tolist(); one["nb"] = nb.ravel().tolist()
+            one["nbm"] = nbm.ravel().astype(int).tolist(); one["ef"] = ef.ravel().tolist()
+        res.append(one)
+    return res
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -298,9 +361,11 @@ def pages(models, paths):
 
 if __name__ == "__main__":
     what = sys.argv[1]
+    if what == "ruled":
+        sys.exit(ruled())
     if what == "scripts":
         sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
         repairs(sys.argv[2]) if what == "repairs" else \
-        {"pages": pages, "recognize": recognize, "lines": lines}[what](sys.argv[2], sys.argv[3:])
+        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))

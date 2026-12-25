@@ -30,10 +30,14 @@ type segment struct {
 	size  float64
 	conf  float64
 	words []word
-	src   string // the group that read it: L, C, W or H
-	hand  bool
-	alt   string // L's reading of a line the handwriting reader took over
-	altW  []word
+	// spaced holds a line's words as written apart, when words splits Han
+	// and kana into characters.
+	spaced []word
+	line   int    // the printed line the segment is part of
+	src    string // the group that read it: L, C, W or H
+	hand   bool
+	alt    string // L's reading of a line the handwriting reader took over
+	altW   []word
 }
 
 type lineReader struct {
@@ -107,8 +111,9 @@ func isIdeograph(r rune) bool {
 	return r >= 0x3040 && r <= 0x30ff || r >= 0x3400 && r <= 0x9fff || r >= 0xf900 && r <= 0xfaff || r >= 0x20000 && r <= 0x2fa1f
 }
 
-// wordBoxes places a line's words from its characters' positions.
-func wordBoxes(text string, xs []float64, geo geometry, box [4]float32) []word {
+// wordBoxes places a line's words from its characters' positions. apart
+// makes each Han or kana character a word of its own.
+func wordBoxes(text string, xs []float64, geo geometry, box [4]float32, apart bool) []word {
 	rs := []rune(text)
 	if len(xs) != len(rs) || len(rs) == 0 {
 		return []word{{box, text}}
@@ -146,7 +151,7 @@ func wordBoxes(text string, xs []float64, geo geometry, box [4]float32) []word {
 		switch {
 		case r == ' ':
 			flush()
-		case isIdeograph(r):
+		case apart && isIdeograph(r):
 			flush()
 			add(r, px[i])
 			flush()
@@ -222,9 +227,13 @@ func (e *lineReader) lines(g *image.Gray) ([]segment, error) {
 			continue
 		}
 		s := segment{text: text, box: l.Box, size: l.H, conf: r.conf, src: c.src[k], hand: c.src[k] == "H",
-			words: wordBoxes(text, r.xs, geos[k], l.Box)}
+			words: wordBoxes(text, r.xs, geos[k], l.Box, true)}
+		s.line = k
+		if strings.ContainsFunc(text, isIdeograph) {
+			s.spaced = wordBoxes(text, r.xs, geos[k], l.Box, false)
+		}
 		if alt := strings.TrimSpace(c.alt[k]); alt != "" {
-			s.alt, s.altW = alt, wordBoxes(alt, c.altXS[k], geos[k], l.Box)
+			s.alt, s.altW = alt, wordBoxes(alt, c.altXS[k], geos[k], l.Box, true)
 		}
 		out = append(out, s)
 	}
