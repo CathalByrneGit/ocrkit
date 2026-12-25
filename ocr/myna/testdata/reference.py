@@ -2,6 +2,8 @@
 
     python reference.py ops            > detect_ops.json   (no model; also writes columns.png)
     python reference.py pages MODELS page.png... > detect_pages.json
+    python reference.py crops          > crop_ops.json     (no model; also writes strips.png)
+    python reference.py recognize MODELS page.png... > read_pages.json
 """
 import json
 import sys
@@ -68,6 +70,67 @@ def as_lines(spans):
     return out
 
 
+def sha(a):
+    import hashlib
+    return hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()
+
+
+def crops():
+    """Line strips, ink maps and crops of a noisy page, and label reordering."""
+    import cv2
+    from myna_ocr import crop as C, labels as L
+    rng = np.random.default_rng(3)
+    g = cv2.GaussianBlur(rng.integers(0, 256, (120, 200)).astype(np.uint8), (5, 5), 1.0)
+    g[60:, :] = 255 - (g[60:, :] // 3)   # light paper below
+    g[:60, :] = g[:60, :] // 3           # dark ground above, with light type
+    g[20:30, 20:150] = 230
+    cv2.imwrite("strips.png", g)
+    cases = []
+    for centre, H in (([[10.0, 25.0], [90.5, 27.25], [180.0, 22.0]], 14.3), ([[-4.0, 90.0], [60.0, 92.0]], 30.0),
+                      ([[100.0, 100.0], [205.0, 118.0]], 9.0), ([[30.0, 75.0]], 1.0), ([[0.0, 60.0], [199.0, 60.0]], 90.0)):
+        c = np.array(centre, np.float32)
+        st = C.straighten(g, c, H)
+        ink = C.ink_map(st)
+        (out, x0, sx) = C.crop_line_geo(g, c, H)
+        hi = C.resize(ink, 48)
+        cases.append({"centre": centre, "h": H, "rows": st.shape[0], "cols": st.shape[1], "strip": sha(st),
+                      "ink": sha(ink), "width": out.shape[1], "x0": x0, "sx": sx,
+                      "crop": [round(float(v), 6) for v in out.ravel()[::7]],
+                      "hi_width": hi.shape[1], "hi": [round(float(v), 6) for v in hi.ravel()[::7]]})
+    texts = ["abc def", "םולש 2015 םלוע", "السعر: 45 ريال", "ກໍາ ນ້ໍາ", "한글 abc", "ិក េខ", "িক োক", "(אב) x", "OK עברית fin", "ေကျ"]
+    labels = []
+    for t in texts:
+        seq = list(L.to_classes(t)) if any(0xAC00 <= ord(ch) <= 0xD7A3 for ch in t) else list(t)
+        xs = [float(i) * 3 + 1 for i in range(len(seq))]
+        vis, vxs = L.to_logical(seq, xs)
+        text, pos = L.from_classes_aligned(vis, vxs)
+        labels.append({"in": seq, "text": text, "xs": [round(float(x), 4) for x in pos]})
+    return {"crops": cases, "labels": labels}
+
+
+def recognize(models, paths):
+    """The L recognizer (without its lexicon) on each page's refined lines."""
+    import cv2
+    from myna_ocr import crop as C
+    from myna_ocr.recognize import Recognizer
+    from myna_ocr.refine import Refiner
+    det = d.Detector(models + "/det.onnx", 1)
+    ref = Refiner(models + "/refine.onnx", 1)
+    rec = Recognizer(models + "/rec.onnx", models + "/meta.json", 1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        lines = det(g)[:40]
+        cH = ref(g, [(ln.centre, ln.H) for ln in lines])
+        geo = [C.crop_line_geo(g, c, H) for c, H in cH]
+        reads = rec([x[0] for x in geo])
+        res.append({"page": p.split("/testdata/")[-1], "lines": [
+            {"centre": np.asarray(ln.centre, float).tolist(), "h": float(ln.H), "rh": float(H),
+             "ry": float(np.asarray(c)[0, 1]), "width": x[0].shape[1], "text": r[0], "conf": float(r[1]),
+             "xs": [round(float(v), 2) for v in r[2]]} for ln, (c, H), x, r in zip(lines, cH, geo, reads)]})
+    return res
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -106,4 +169,7 @@ def pages(models, paths):
 
 
 if __name__ == "__main__":
-    print(json.dumps(ops() if sys.argv[1] == "ops" else pages(sys.argv[2], sys.argv[3:]), separators=(",", ":")))
+    what = sys.argv[1]
+    out = ops() if what == "ops" else crops() if what == "crops" else \
+        {"pages": pages, "recognize": recognize}[what](sys.argv[2], sys.argv[3:])
+    print(json.dumps(out, separators=(",", ":")))
