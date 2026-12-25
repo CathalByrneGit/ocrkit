@@ -35,6 +35,11 @@ const (
 	tallPage    = 0.3
 	koreanMin   = 4
 	hiHeight    = 48
+
+	garbageShare = 0.45
+	garbageConf  = 0.85
+	garbageGain  = 0.05
+	handTwin     = 5.2
 )
 
 var wTags = [4]string{"wina", "winb", "woth", "wsea"}
@@ -101,7 +106,69 @@ func openRouted(dir string) (*routed, error) {
 			return nil, err
 		}
 	}
+	if err := r.loadLexicons(dir); err != nil {
+		return nil, err
+	}
 	return r, r.loadVariants(filepath.Join(dir, "variant_map.json"))
+}
+
+// loadLexicons gives the L and handwriting readers the Latin word list and
+// each W expert the list of its scripts.
+func (r *routed) loadLexicons(dir string) error {
+	latin, err := openWords(dir, "lexicon_L.lx", true)
+	if err != nil {
+		return err
+	}
+	others, err := openWords(dir, "lexicon_W", false)
+	if err != nil {
+		return err
+	}
+	r.latin.lex = newLexicon(latin, true, r.latin.chars)
+	r.hand.lex = newLexicon(latin, true, r.hand.chars)
+	r.hand.lex.twin = handTwin
+	for _, e := range r.experts {
+		e.lex = newLexicon(others, false, e.chars)
+	}
+	return nil
+}
+
+// recheck reads again, with the best other group, L lines that came out as
+// mostly unknown words: a page of another script routed to L reads so.
+func (c *call) recheck() error {
+	vocab := c.r.latin.lex.words
+	bad := c.where(func(k int) bool {
+		if c.top[k] != groupL || c.out[k].conf >= garbageConf {
+			return false
+		}
+		words, _ := wordsOf([]rune(c.out[k].text), latinLetter)
+		n, unknown := 0, 0
+		for _, w := range words {
+			if len([]rune(w)) >= 3 {
+				n++
+				if !vocab.has(strings.ToLower(w)) {
+					unknown++
+				}
+			}
+		}
+		return n >= 3 && float64(unknown)/float64(n) >= garbageShare
+	})
+	for _, g := range []int{groupW, groupC} {
+		var idx []int
+		for _, k := range bad {
+			if c.other[k] == g {
+				idx = append(idx, k)
+			}
+		}
+		letter := func(r rune) bool { return unicode.IsLetter(r) && r >= 0x530 }
+		if err := c.reread(g, idx, func(k int, got reading) {
+			if got.conf >= c.out[k].conf+garbageGain && count(got.text, letter) > 0 {
+				c.out[k], c.src[k] = got, groupNames[g]
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // softmaxRows turns a router's logits into probabilities.
@@ -189,6 +256,7 @@ type call struct {
 	q        [][3]float64 // each line's probabilities combined with the page's
 	top      []int
 	runnerUp []int // -1 when the line's group is sure
+	other    []int // the best group other than L, or the third
 	tallOK   bool
 	out      []reading
 	src      []string
@@ -238,6 +306,10 @@ func (c *call) route() {
 		})
 		c.top[i] = order[0]
 		c.runnerUp[i] = order[1]
+		c.other[i] = order[1]
+		if order[1] == groupL {
+			c.other[i] = order[2]
+		}
 		if s[order[0]] >= sure {
 			c.runnerUp[i] = -1
 		}
@@ -461,7 +533,7 @@ func accents(s string) string {
 // read reads one page's lines: each group's recogniser, then the second looks.
 func (r *routed) read(lines []strips) (*call, error) {
 	n := len(lines)
-	c := &call{r: r, lines: lines, q: make([][3]float64, n), top: make([]int, n), runnerUp: make([]int, n),
+	c := &call{r: r, lines: lines, q: make([][3]float64, n), top: make([]int, n), runnerUp: make([]int, n), other: make([]int, n),
 		out: make([]reading, n), src: make([]string, n), alt: make([]string, n), altXS: make([][]float64, n)}
 	if n == 0 {
 		return c, nil
@@ -490,6 +562,9 @@ func (r *routed) read(lines []strips) (*call, error) {
 		}); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.recheck(); err != nil {
+		return nil, err
 	}
 	// doubtful L lines of a page that is largely another script
 	if c.share(groupW) >= wPage {
@@ -554,7 +629,7 @@ func (c *call) handwriting() error {
 		if had != "" && accents(got[i].text) != had {
 			continue
 		}
-		if got[i].conf > c.out[k].conf {
+		if got[i].conf > c.out[k].conf && c.r.latin.lex.harm(c.out[k].text, got[i].text) <= 0 {
 			c.alt[k], c.altXS[k] = c.out[k].text, c.out[k].xs
 			c.out[k], c.src[k] = got[i], "H"
 		}

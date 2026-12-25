@@ -4,6 +4,7 @@
     python reference.py pages MODELS page.png... > detect_pages.json
     python reference.py crops          > crop_ops.json     (no model; also writes strips.png)
     python reference.py recognize MODELS page.png... > read_pages.json
+    python reference.py lexicon MODELS             > lexicon_ops.json
     python reference.py scripts                       (writes scripts.png)
     python reference.py lines MODELS page.png...   > route_pages.json
 """
@@ -163,9 +164,9 @@ def scripts():
 
 
 def lines(models, paths):
-    """The whole line stage (Converter.ocr_segments), with the lexicons, language model and script fix off."""
+    """The whole line stage (Converter.ocr_segments), with the language model and script fix off."""
     import os
-    for k in ("MYNA_LEX", "MYNA_LEXW", "MYNA_CHARLM", "MYNA_SCRIPTFIX", "MYNA_HW_LEX"):
+    for k in ("MYNA_CHARLM", "MYNA_SCRIPTFIX"):
         os.environ[k] = "0"
     import cv2
     from myna_ocr.pipeline import Converter
@@ -180,6 +181,32 @@ def lines(models, paths):
              "words": [[round(float(v), 1) for v in b] + [t] for b, t in s.words],
              "alt": s.alt[0] if getattr(s, "alt", None) else ""} for s in segs]})
     return res
+
+
+def lexicon(models):
+    """Word lookups, the out-of-vocabulary tests, visual order and the handwriting arbiter."""
+    from myna_ocr import lexicon as X, route as R, labels as L
+    from myna_ocr.recognize import Recognizer
+    rec = Recognizer(models + "/rec_topk.onnx", models + "/meta.json", 1)
+    lex = X.Lexicon(models + "/lexicon_L.txt", rec.chars)
+    words = ["the", "The", "government", "govemments", "Athens", "naïve", "don't", "don’t", "zzzz", "a", "",
+             "καιρός", "Москва", "straße", "Straße", "überhaupt", "stabitity", "stability", "weelly", "NASA", "iPhone", "HELLO", "McCoy"]
+    look = [{"word": w, "in": w in lex.set, "common": w in lex.common, "prefix": bool(lex.is_prefix(w)),
+             "suspicious": bool(lex.suspicious(w))} for w in words]
+    wrec = Recognizer(models + "/rec_topk_W_wina.onnx", models + "/meta_W_wina.json", 1)
+    wlex = X.Lexicon(models + "/lexicon_W.txt", wrec.chars, "w")
+    wwords = ["हिन्दी", "ि", "भारत", "भारतत", "বাংলা", "தமிழ்", "Հայաստանի", "क", "abc"]
+    wlook = [{"word": w, "visual": L.to_visual(w), "in": L.to_visual(w) in wlex.set,
+              "suspicious": bool(wlex.suspicious(L.to_visual(w))), "needs": bool(wlex.line_needs(w))} for w in wwords]
+    texts = ["The government said so.", "The govemments said so.", "NASA and iPhone", "see foo_barz now", "Москва и Питер"]
+    needs = [{"text": t, "needs": bool(lex.line_needs(t)), "sure": bool(lex.line_needs(t, [0.99] * len(t))),
+              "unsure": bool(lex.line_needs(t, [0.5] * len(t)))} for t in texts]
+    pairs = [("the style of it", "the styte of it"), ("the styte of it", "the style of it"), ("part 92835 here", "part S2835 here"),
+             ("10mm wide", "1Omm wide"), ("(c) 2019 Acme", "O 2019 Acme"), ("© 2019", "c 2019"), ("forty-two men", "forly-two men"),
+             ("a b c d", "a x y c d"), ("why not", "why? not"), ("the same", "the same"), ("one two three", "three two one"),
+             ("• item one", "item one"), ("“quoted” text", "\"quoted\" text")]
+    harm = [{"l": a, "h": b, "harm": R._lex_harm(a, b, lex.set)} for a, b in pairs]
+    return {"latin": look, "w": wlook, "needs": needs, "harm": harm}
 
 
 def ops():
@@ -223,6 +250,6 @@ if __name__ == "__main__":
     what = sys.argv[1]
     if what == "scripts":
         sys.exit(scripts())
-    out = ops() if what == "ops" else crops() if what == "crops" else \
+    out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
         {"pages": pages, "recognize": recognize, "lines": lines}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))

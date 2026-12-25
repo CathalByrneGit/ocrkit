@@ -120,6 +120,7 @@ type reader struct {
 	height          int
 	visual, classes bool
 	styled          bool
+	lex             *lexicon
 }
 
 // openReader loads <name>.onnx and its vocabulary and settings from
@@ -219,10 +220,16 @@ func (r *reader) read(crops []cv.Plane) ([]reading, error) {
 			return nil, err
 		}
 		ids, conf, lengths := res["ids"], res["conf"].AsFloat(), res["lengths"].AsInt()
-		frames := ids.Shape[1]
+		n := ids.Shape[1]
 		id := ids.AsInt()
 		for j, i := range idx {
-			out[i] = r.decode(id[j*frames:][:min(int(lengths[j]), frames)], conf[j*frames:], float64(w)/float64(max(frames, 1)))
+			valid, step := min(int(lengths[j]), n), float64(w)/float64(max(n, 1))
+			out[i] = r.decode(id[j*n:][:valid], conf[j*n:], step)
+			if r.lex != nil && out[i].text != "" && r.lex.needs(out[i].text, out[i].confs) {
+				k := res["topv"].Shape[2]
+				f := frames{res["blank"].AsFloat()[j*n:], res["topv"].AsFloat()[j*n*k:], res["topi"].AsInt()[j*n*k:], k}
+				out[i] = r.rescore(out[i], f, valid, step)
+			}
 		}
 	}
 	return out, nil
@@ -245,6 +252,26 @@ func (r *reader) decode(ids []int64, conf []float32, step float64) reading {
 		prev = k
 	}
 	return r.finish(chars, confs, xs)
+}
+
+// rescore is the line as the lexicon reads it, at the same confidence.
+func (r *reader) rescore(was reading, f frames, n int, step float64) reading {
+	em, changed := r.lex.fix(f, n)
+	if !changed {
+		return was
+	}
+	chars := make([]string, len(em))
+	confs, xs := make([]float64, len(em)), make([]float64, len(em))
+	for i, e := range em {
+		chars[i], xs[i] = r.lex.char(e.class), (float64(e.frame)+0.5)*step
+	}
+	out := r.finish(chars, confs, xs)
+	out.conf = was.conf
+	out.confs = make([]float64, len([]rune(out.text)))
+	for i := range out.confs {
+		out.confs[i] = was.conf
+	}
+	return out
 }
 
 // finish puts emitted characters in reading order.

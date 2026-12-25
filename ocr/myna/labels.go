@@ -103,6 +103,58 @@ func toLogical(s cluster) cluster {
 	return out
 }
 
+// splitVowels are the two-part vowel signs drawn on both sides.
+const splitVowels = "\u09cb\u0b48\u0b4b\u0bca\u0bcb\u0d4a\u0d4b\u0ddc"
+
+// toVisual is a word in the order it is drawn, the inverse of toLogical.
+func toVisual(s string) string {
+	if !strings.ContainsAny(s, preBase+splitVowels) {
+		return s
+	}
+	var t []string
+	for _, r := range s {
+		part := string(r)
+		if strings.ContainsRune(splitVowels, r) {
+			part = norm.NFD.String(part)
+		}
+		for _, c := range part {
+			t = append(t, string(c))
+		}
+	}
+	for i := 1; i < len(t); i++ {
+		if !in(t[i], preBase) {
+			continue
+		}
+		j := i - 1
+		for j > 0 && in(t[j], nuktas) {
+			j--
+		}
+		if !isBase(t[j]) {
+			continue
+		}
+		for { // back over virama (+ joiner) + consonant (+ nukta)
+			k := j - 1
+			for k > 0 && in(t[k], joiners) {
+				k--
+			}
+			if k <= 0 || !in(t[k], viramas) {
+				break
+			}
+			m := k - 1
+			for m > 0 && in(t[m], nuktas) {
+				m--
+			}
+			if m < 0 || !isBase(t[m]) {
+				break
+			}
+			j = m
+		}
+		c := t[i]
+		t = slices.Insert(slices.Delete(t, i, i+1), j, c)
+	}
+	return strings.Join(t, "")
+}
+
 // joinAM writes niggahita followed by AA or AM as the one AM character.
 func joinAM(s cluster) cluster {
 	var out cluster
