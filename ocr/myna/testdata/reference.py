@@ -14,6 +14,8 @@
     python reference.py tables MODELS page.png...  > table_pages.json
     python reference.py letter                        (writes letter.png)
     python reference.py page MODELS page.png...    > whole_pages.json
+    python reference.py turned                        (writes skewed.png, side.png and so on)
+    python reference.py upright MODELS page.png... > upright_pages.json
 """
 import json
 import sys
@@ -438,6 +440,44 @@ def page(models, paths):
     return res
 
 
+def turned():
+    """letter.png skewed, on its side both ways and upside down; ruled.png skewed the other way."""
+    import cv2
+    import numpy as np
+    g = cv2.imread("letter.png", cv2.IMREAD_GRAYSCALE)
+    for name, src, a in (("skewed.png", g, 2.3), ("leaning.png", cv2.imread("ruled.png", cv2.IMREAD_GRAYSCALE), -1.6)):
+        H, W = src.shape
+        M = cv2.getRotationMatrix2D((W / 2, H / 2), a, 1.0)
+        cv2.imwrite(name, cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=255))
+    for name, k in (("side.png", 1), ("down.png", 2), ("otherside.png", 3)):
+        cv2.imwrite(name, np.ascontiguousarray(np.rot90(g, k)))
+
+
+def upright(models, paths):
+    """How each page is straightened and turned, and what is read on it."""
+    import os
+    import hashlib
+    import cv2
+    import numpy as np
+    import myna_ocr.pipeline as P
+    P.MATHV1 = False
+    conv = P.Converter(models, threads=1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        d, a = P._deskew(g)
+        k, lines = conv.orient(d)
+        probe = conv.det(d)
+        c0, c2 = conv._sample_conf(d, probe)
+        u, down = conv._sample_net(d, probe)
+        pg = conv.page_from_image(g)
+        res.append({"page": os.path.abspath(p).split("/ocrkit/")[-1], "angle": float(a), "turns": int(k),
+                    "deskewed": hashlib.sha256(np.ascontiguousarray(d).tobytes()).hexdigest(),
+                    "read": [c0, c2], "net": [u, down], "html": pg.html,
+                    "boxes": [[float(v) for v in b.box[:4]] for b in pg.blocks]})
+    return res
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -483,9 +523,11 @@ if __name__ == "__main__":
         sys.exit(grid())
     if what == "letter":
         sys.exit(letter())
+    if what == "turned":
+        sys.exit(turned())
     if what == "scripts":
         sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
         repairs(sys.argv[2]) if what == "repairs" else \
-        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables, "page": page}[what](sys.argv[2], sys.argv[3:])
+        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables, "page": page, "upright": upright}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))
