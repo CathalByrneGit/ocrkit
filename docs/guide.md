@@ -217,7 +217,8 @@ settings do not apply to them; lines under 0.8 confidence are flagged.
 | `-model` | Input | Notes |
 | --- | --- | --- |
 | `pleias-document` | pages | Pleias-OCR's whole page pipeline: printed text in several scripts, handwriting and maths sent to their own readers, orientation, layout, tables; about 90 MB |
-| `pleias-printed` | pages | the same, reading everything as print |
+| `pleias-extended-document` | pages | as `pleias-document`, plus handwriting readers for CJK, right-to-left and other scripts; about 180 MB |
+| `pleias-printed` | pages | `pleias-document`, reading everything as print |
 | `pleias-handwriting` | pages | finds lines with LineNet, reads Latin handwriting |
 | `pleias-handwriting-line` | a 64 px high crop, 8 to 4096 px wide | Latin handwriting |
 | `pleias-math-line` | a 96 px high crop, 16 to 2048 px wide | one formula as LaTeX |

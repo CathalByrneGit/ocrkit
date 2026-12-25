@@ -66,6 +66,7 @@ ocrkit's own pipeline, for pages ocrkit's models do not suit:
 
 ```sh
 ocrkit md -model pleias-document report.pdf     # print, handwriting, maths and tables
+ocrkit md -model pleias-extended-document a.pdf  # also CJK, Arabic, Hebrew... handwriting
 ocrkit md -model pleias-printed report.pdf      # printed pages only, smaller download
 ocrkit text -model pleias-handwriting note.png  # pages of Latin handwriting
 ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
@@ -73,7 +74,8 @@ ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
 
 ## Limits
 
-- `pleias-document` reads handwriting in Latin script only. Pleias's
+- `pleias-document` reads handwriting in Latin script only;
+  `pleias-extended-document` reads other scripts too. Pleias's
   historical-script, music and Engram extras are not included.
 - ocr-formulas' whole-document profiles (Myna, Pleias-OCR, OCRia-nano) do not
   run in ocrkit.

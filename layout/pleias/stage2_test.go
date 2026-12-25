@@ -164,3 +164,40 @@ func TestPrintedOnly(t *testing.T) {
 		t.Error("the maths reader ran")
 	}
 }
+
+// With Pleias-OCR-Extended's bundle, handwriting in other scripts goes to
+// that script's reader.
+func TestExtendedHandwrittenFixtures(t *testing.T) {
+	dir := os.Getenv("OCRKIT_PLEIAS_EXTENDED_BUNDLE")
+	if dir == "" {
+		t.Skip("OCRKIT_PLEIAS_EXTENDED_BUNDLE is not set")
+	}
+	b, err := OpenBundle(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := NewEngine(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"korean", "arabic"} {
+		t.Run(name, func(t *testing.T) {
+			f := readFixtureJSON(t, "extended_"+name)
+			g, _ := loadEngineFixture(t, name)
+			res, err := e.ReadHandwritten(g.image())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Elements) != len(f.Doc.Elements) {
+				t.Fatalf("%d elements, want %d", len(res.Elements), len(f.Doc.Elements))
+			}
+			// goonnx and onnxruntime agree to about 2e-5, so a character two
+			// classes all but tie for can differ; the Arabic page has one.
+			got, want := []rune(res.Markdown), []rune(f.Markdown)
+			allow := map[string]float64{"korean": 0, "arabic": 1}[name]
+			if d := editDistance(got, want) * float64(max(len(got), len(want))); d > allow+0.5 {
+				t.Errorf("%.0f characters differ:\ngot  %q\nwant %q", d, res.Markdown, f.Markdown)
+			}
+		})
+	}
+}

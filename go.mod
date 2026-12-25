@@ -6,7 +6,7 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/CathalByrneGit/goonnx v0.0.0-20261221180809-b854f153cf60
+	github.com/CathalByrneGit/goonnx v0.0.0-20261224235541-551beb9e8f26
 	github.com/charmbracelet/x/ansi v0.12.0
 	go.kenn.io/kit v0.71.0
 	golang.org/x/image v0.33.0

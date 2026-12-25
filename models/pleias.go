@@ -28,6 +28,7 @@ type PleiasReader struct {
 // PleiasReaders lists the readers -model accepts besides catalogue models.
 var PleiasReaders = []PleiasReader{
 	{ID: "pleias-document", Lock: "pleias-document", About: "whole pages: print, Latin handwriting, maths and tables"},
+	{ID: "pleias-extended-document", Lock: "pleias-extended-document", About: "as pleias-document, with CJK, right-to-left and other handwriting"},
 	{ID: "pleias-printed", Pipeline: "pleias-printed-v1", About: "printed pages in several scripts, with layout and tables"},
 	{ID: "pleias-handwriting", Pipeline: "pleias-linenet-v1", About: "pages of Latin handwriting"},
 	{ID: "pleias-handwriting-line", Pipeline: "pleias-hw-v1", About: "one 64 px high crop of Latin handwriting"},

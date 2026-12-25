@@ -261,12 +261,22 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="", help="comma-separated fixture names to (re)write; default all")
+    ap.add_argument("--extended", action="store_true",
+                    help="--src holds Pleias-OCR-Extended: read the Korean and Arabic pages as handwriting")
     a = ap.parse_args()
     only = set(filter(None, a.only.split(",")))
     want = lambda n: not only or n in only
     E, D = load_pleias(a.src)
     ocr = E.PleiasOCR(os.path.join(a.src, "onnx"), threads=1)
     r = Recorder(E, ocr)
+    if a.extended:
+        for name in ("korean", "arabic"):
+            g = cv2.imread(os.path.join(a.out, name + ".png"), cv2.IMREAD_GRAYSCALE)
+            rec, _ = fixture(E, D, ocr, r, g, handwriting=True)
+            with open(os.path.join(a.out, "extended_" + name + ".json"), "w") as f:
+                json.dump(rec, f, ensure_ascii=False)
+            print(name, "elements", len(rec["doc"]["elements"]))
+        return
     S = os.path.join(a.src, "samples")
     rd = lambda f: cv2.imread(os.path.join(S, f), cv2.IMREAD_GRAYSCALE)
     pages = [

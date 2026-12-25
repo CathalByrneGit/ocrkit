@@ -82,6 +82,19 @@ func TestPleiasDir(t *testing.T) {
 // The whole-document profile takes the models and configs of its lock, not
 // the upstream Python beside them.
 func TestPleiasDocumentLock(t *testing.T) {
+	ext, err := lockedFiles("pleias-extended-document")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, a := range ext.artifacts {
+		if strings.HasPrefix(a.Path, "onnx/rec_hw_") {
+			n++
+		}
+	}
+	if n != 4 {
+		t.Errorf("%d handwriting readers", n)
+	}
 	l, err := lockedFiles("pleias-document")
 	if err != nil {
 		t.Fatal(err)
