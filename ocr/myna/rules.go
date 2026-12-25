@@ -147,7 +147,11 @@ func (b bitmap) sweep(n int, erode, across bool) bitmap {
 // pieces are the boxes of a mask's connected parts after joining pieces up to
 // a pixel apart across the rule.
 func (b bitmap) pieces(horizontal bool) [][4]int {
-	d := b.sweep(3, false, horizontal)
+	return b.sweep(3, false, horizontal).boxes()
+}
+
+// boxes are the boxes of a mask's 8-connected parts.
+func (d bitmap) boxes() [][4]int {
 	seen := make([]bool, len(d.pix))
 	var out [][4]int
 	var stack []int

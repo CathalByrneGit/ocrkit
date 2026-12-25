@@ -16,6 +16,9 @@
     python reference.py page MODELS page.png...    > whole_pages.json
     python reference.py turned                        (writes skewed.png, side.png and so on)
     python reference.py upright MODELS page.png... > upright_pages.json
+    python reference.py formulas                      (writes formulas.png)
+    python reference.py maths MODELS page.png...   > math_pages.json
+    python reference.py display MODELS formulas.png > display.json
 """
 import json
 import sys
@@ -478,6 +481,97 @@ def upright(models, paths):
     return res
 
 
+def formulas():
+    """Displayed and inline formulas among prose: a fraction, powers, a sum, a numbered equation and a derivation."""
+    from PIL import Image, ImageDraw, ImageFont
+    free = "/usr/share/fonts/truetype/freefont/"
+    img = Image.new("L", (900, 1100), 255)
+    d_ = ImageDraw.Draw(img)
+    f = lambda n, s="FreeSerif": ImageFont.truetype(free + s + ".ttf", n)
+    put = lambda x, y, t, n=24, s="FreeSerif": d_.text((x, y), t, font=f(n, s), fill=0)
+    it = "FreeSerifItalic"
+    put(60, 40, "1. Falling bodies", 32)
+    put(60, 110, "The distance fallen grows as the square of the time, and we write")
+    put(360, 170, "s = ½ g t²", 34, it)
+    put(780, 176, "(1)")
+    put(60, 240, "where g ≈ 9.81 and t ≥ 0. Solving for the time gives")
+    put(300, 318, "t =", 34, it)
+    d_.text((372, 298), "2s", font=f(32, it), fill=0)
+    d_.line((366, 340, 424, 340), fill=0, width=2)
+    d_.text((382, 342), "g", font=f(32, it), fill=0)
+    put(60, 420, "so that doubling the height multiplies it by √2 and no more. In all")
+    put(60, 454, "such cases the energy E = mc² is not at issue.")
+    put(330, 520, "∑ k = n(n + 1) / 2", 36, it)
+    put(60, 610, "The same argument, step by step:")
+    put(300, 660, "v = g t", 34, it)
+    put(300, 710, "s = v t / 2", 34, it)
+    put(300, 760, "= g t² / 2", 34, it)
+    put(60, 850, "The last line is equation (1) again, which was to be shown.")
+    img.save("formulas.png")
+
+
+def maths(models, paths):
+    """Formulas found, read and set into the page."""
+    import os
+    import cv2
+    import numpy as np
+    import myna_ocr.pipeline as P
+    from myna_ocr import crop as C
+    conv = P.Converter(models, threads=1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        boxes = conv.mathv1.detect(g, thr=(P.MATHV1_THR, P.INL_THR))
+        reads = []
+        for b in boxes:
+            x0, y0, x1, y1 = b[:4]
+            m = P.MATHV1_MARGIN * max(y1 - y0, 4.0)
+            crop = g[max(0, int(y0 - m)):min(g.shape[0], int(y1 + m)), max(0, int(x0 - m)):min(g.shape[1], int(x1 + m))]
+            if crop.size >= 64:
+                latex, c, _ = conv.mathv1.read(crop, C.ink_map)
+                reads.append({"crop": [max(0, int(x0 - m)), max(0, int(y0 - m)), min(g.shape[1], int(x1 + m)),
+                                       min(g.shape[0], int(y1 + m))], "latex": latex, "conf": c})
+        pg = conv.page_from_image(g)
+        res.append({"page": os.path.abspath(p).split("/ocrkit/")[-1], "boxes": [[float(v) for v in b] for b in boxes],
+                    "reads": reads, "html": pg.html})
+    return res
+
+
+# lines laid over formulas.png by hand: a derivation in three rows, a label
+# and two bits of prose that only the second look at unboxed lines reads
+FORMULA_LINES = [
+    ("v = g t", [298, 668, 422, 700]), ("s = v t / 2", [298, 716, 466, 752]), ("= g t + 2", [298, 766, 466, 804]),
+    ("s = g t + 1", [355, 172, 512, 212]), ("(1)", [778, 172, 815, 208]),
+    ("E = mc + x", [318, 452, 418, 486]), ("g = 9 + t", [126, 238, 214, 270]),
+    ("so that doubling the height multiplies it and no more in all", [60, 418, 760, 452]),
+]
+
+
+def display(models, path):
+    """The display pass and the proposals on lines given by hand."""
+    import cv2
+    import numpy as np
+    import myna_ocr.pipeline as P
+    from myna_ocr import crop as C
+    conv = P.Converter(models, threads=1)
+    g = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    segs = []
+    for i, (t, b) in enumerate(FORMULA_LINES):
+        bx = np.array(b, np.float32)
+        segs.append(P.Seg(text=t, box=bx, size=30.0, source="ocr", conf=0.9, words=[(bx.copy(), t)], line=i))
+    out = conv._scan_math_v1(g, segs)
+    pieces = []
+    for box, lines in (([290, 660, 480, 810], [0, 1, 2]), ([100, 660, 700, 810], [0, 1, 2]), ([290, 300, 440, 390], [0, 1])):
+        x0, y0, x1, y1 = box
+        ls = [(b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0) for b in (FORMULA_LINES[i][1] for i in lines)]
+        if lines == [0, 1]:
+            ls = [(10, 5, 130, 40), (10, 45, 130, 80)]
+        pieces.append({"box": box, "lines": ls,
+                       "pieces": [list(map(int, q)) for q in P._math_pieces(C.ink_map(np.ascontiguousarray(g[y0:y1, x0:x1])), ls)]})
+    return {"lines": [[t, b] for t, b in FORMULA_LINES], "pieces": pieces,
+            "out": [[s.text, [float(v) for v in s.box], float(s.conf)] for s in out]}
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -525,9 +619,11 @@ if __name__ == "__main__":
         sys.exit(letter())
     if what == "turned":
         sys.exit(turned())
+    if what == "formulas":
+        sys.exit(formulas())
     if what == "scripts":
         sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
         repairs(sys.argv[2]) if what == "repairs" else \
-        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables, "page": page, "upright": upright}[what](sys.argv[2], sys.argv[3:])
+        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables, "page": page, "upright": upright, "maths": maths, "display": lambda m, p: display(m, p[0])}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))

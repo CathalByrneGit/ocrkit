@@ -16,6 +16,8 @@ type Engine struct {
 	lines  *lineReader
 	layout *layoutModel
 	onet   *onnx.Model
+	math   *mathReader
+	gate   *inlineGate
 	// the Latin recogniser's line frame
 	scale, shift float64
 }
@@ -31,6 +33,12 @@ func Open(dir string) (*Engine, error) {
 		return nil, err
 	}
 	if e.onet, err = onnx.LoadFile(filepath.Join(dir, "orient.onnx")); err != nil {
+		return nil, err
+	}
+	if e.math, err = openMath(dir); err != nil {
+		return nil, err
+	}
+	if e.gate, err = openGate(dir); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
@@ -64,6 +72,9 @@ func unturn(b [4]float32, k int, w, h float32) [4]float32 {
 	return [4]float32{min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)}
 }
 
+// words is the Latin recogniser's word list.
+func (e *Engine) words() *wordList { return e.lines.rec.latin.lex.words }
+
 // mapBoxes moves every box of the page.
 func (p *page) mapBoxes(f func([4]float32) [4]float32) {
 	for i := range p.segs {
@@ -92,7 +103,16 @@ func (e *Engine) read(given *image.Gray) (*page, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := e.layout.page(g, segs)
+	var pm *pageMath
+	if len(segs) > 0 {
+		if segs, pm, err = e.displayMath(g, segs); err != nil {
+			return nil, err
+		}
+		if segs, err = e.proposeMath(g, segs); err != nil {
+			return nil, err
+		}
+	}
+	p, err := e.layout.page(g, segs, func(segs []segment, blocks []block) error { return e.inlineMath(g, segs, blocks, pm) })
 	if err != nil {
 		return nil, err
 	}

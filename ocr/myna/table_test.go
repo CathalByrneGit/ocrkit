@@ -118,7 +118,7 @@ func TestPagesMatchMyna(t *testing.T) {
 			}
 			segs = append(segs, g)
 		}
-		got, err := model.page(readGray(t, path), segs)
+		got, err := model.page(readGray(t, path), segs, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

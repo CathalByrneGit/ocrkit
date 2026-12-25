@@ -299,7 +299,7 @@ func dropStrayHan(segs []segment) []segment {
 }
 
 // page lays out an upright page's segments.
-func (l *layoutModel) page(g *image.Gray, segs []segment) (*page, error) {
+func (l *layoutModel) page(g *image.Gray, segs []segment, after func([]segment, []block) error) (*page, error) {
 	stray := strayHan(segs)
 	if stray {
 		segs = dropStrayHan(segs)
@@ -307,6 +307,11 @@ func (l *layoutModel) page(g *image.Gray, segs []segment) (*page, error) {
 	blocks, err := l.blocks(g, segs)
 	if err != nil {
 		return nil, err
+	}
+	if after != nil {
+		if err := after(segs, blocks); err != nil {
+			return nil, err
+		}
 	}
 	if stray || !slices.ContainsFunc(segs, func(s segment) bool { return hanKana.MatchString(s.text) }) {
 		for i := range blocks {
