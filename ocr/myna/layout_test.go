@@ -90,7 +90,7 @@ func TestLayoutMatchesMyna(t *testing.T) {
 		}
 		if p.Feats != nil {
 			words := modelWords(segs)
-			in := prepare(words, p.Width, p.Height, p.HR, p.VR)
+			in := prepare(words, float32(p.Width), float32(p.Height), &ruling{p.HR, p.VR})
 			if d := worst(in.feats, p.Feats); d > 1e-5 {
 				t.Errorf("%s: features differ by %g", p.Page, d)
 			}
@@ -108,7 +108,7 @@ func TestLayoutMatchesMyna(t *testing.T) {
 		if p.ZH {
 			task = taskCJK
 		}
-		got, err := model.blocks(segs, p.Width, p.Height, p.HR, p.VR, task)
+		got, err := model.blocks(segs, p.Width, p.Height, &ruling{p.HR, p.VR}, task)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,6 +10,8 @@
     python reference.py lines MODELS page.png...   > route_pages.json
     python reference.py ruled                         (writes ruled.png)
     python reference.py layout MODELS page.png...  > layout_pages.json
+    python reference.py grid                          (writes grid.png)
+    python reference.py tables MODELS page.png...  > table_pages.json
 """
 import json
 import sys
@@ -322,6 +324,59 @@ def layout(models, paths):
     return res
 
 
+def grid():
+    """A ruled table with a heading over two columns and a cell spanning two rows, and an unruled one."""
+    from PIL import Image, ImageDraw, ImageFont
+    free = "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"
+    img = Image.new("L", (900, 900), 255)
+    d_ = ImageDraw.Draw(img)
+    f = lambda n: ImageFont.truetype(free, n)
+    put = lambda x, y, t, n=22: d_.text((x, y), t, font=f(n), fill=0)
+    put(60, 40, "Table 1. Tonnage landed at the two quays", 26)
+    for y in (90, 180, 228, 276, 324):
+        d_.line((60 if y in (90, 180, 324) else 260, y, 840, y), fill=0, width=2)
+    d_.line((440, 135, 840, 135), fill=0, width=2)
+    for x in (60, 260, 440, 840):
+        d_.line((x, 90, x, 324), fill=0, width=2)
+    d_.line((640, 135, 640, 324), fill=0, width=2)
+    put(75, 120, "Port"); put(275, 120, "Year"); put(560, 100, "Landed (tons)")
+    put(470, 145, "North quay"); put(670, 145, "South quay")
+    put(75, 215, "Kil-"); put(75, 243, "rush")
+    for i, r in enumerate((("1897", "1,250", "310"), ("1898", "980", "275"), ("1899", "2,400", "512"))):
+        for x, t in zip((275, 470, 670), r):
+            put(x, 192 + 48 * i, t)
+    put(60, 400, "The returns below were not ruled by the clerk.")
+    for i, r in enumerate((("Vessel", "Master", "Berth"), ("Aurora", "J. Keane", "2"), ("Bright Star", "M. Daly", "5"),
+                           ("Curlew", "P. Shaw", "11"), ("Dolphin", "A. Roche", "3"))):
+        for x, t in zip((80, 380, 660), r):
+            put(x, 460 + 40 * i, t)
+    img.save("grid.png")
+
+
+def tables(models, paths):
+    """Blocks with their tables' HTML, before the label clean-ups."""
+    import os
+    import cv2
+    import myna_ocr.pipeline as P
+    P._relabel = lambda *a: None
+    conv = P.Converter(models, threads=1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        segs = conv.ocr_segments(g)
+        num = lambda v: [float(x) for x in v]
+        words = lambda ws: [num(b) + [t] for b, t in ws]
+        one = {"page": os.path.abspath(p).split("/ocrkit/")[-1], "width": g.shape[1], "height": g.shape[0],
+               "segs": [{"text": s.text, "box": num(s.box), "size": float(s.size), "line": s.line, "words": words(s.words),
+                         "spaced": words(s.wspaced) if s.wspaced is not None else None,
+                         "alt": None if s.alt is None else s.alt[0],
+                         "altwords": None if s.alt is None else words(s.alt[1])} for s in segs]}
+        blocks = conv._blocks(g, segs, {})
+        one["blocks"] = [{"label": b.label, "segs": [int(i) for i in b.segs], "html": b.html or ""} for b in blocks]
+        res.append(one)
+    return res
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -363,9 +418,11 @@ if __name__ == "__main__":
     what = sys.argv[1]
     if what == "ruled":
         sys.exit(ruled())
+    if what == "grid":
+        sys.exit(grid())
     if what == "scripts":
         sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
         repairs(sys.argv[2]) if what == "repairs" else \
-        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout}[what](sys.argv[2], sys.argv[3:])
+        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))

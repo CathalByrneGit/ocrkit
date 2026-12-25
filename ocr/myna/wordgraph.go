@@ -23,7 +23,7 @@ const (
 	shapeBuckets      = 512
 	maxWords          = 2048
 
-	taskPage, taskCJK = 0, 2 // the multi-task model's task input
+	taskPage, taskTable, taskCJK = 0, 1, 2 // the multi-task model's task input
 )
 
 var classes = []string{"none", "Caption", "Footnote", "Formula", "List-item", "Page-footer", "Page-header", "Picture",
@@ -81,8 +81,8 @@ func isDigitRune(r rune) bool {
 		r >= 0x2460 && r <= 0x249b || r >= 0x2776 && r <= 0x2793
 }
 
-// wordShape is a word's outline, as "Xxxx" or "d.d".
-func wordShape(t string) string {
+// shapeID numbers a word's outline, as "Xxxx" or "d.d", cut to n letters.
+func shapeID(t string, n int) int64 {
 	var out []rune
 	for _, r := range t {
 		switch {
@@ -100,7 +100,7 @@ func wordShape(t string) string {
 		}
 		out = append(out, r)
 	}
-	return string(out[:min(len(out), 8)])
+	return int64(crc32.ChecksumIEEE([]byte(string(out[:min(len(out), n)]))) % shapeBuckets)
 }
 
 func isBullet(t string) bool { return len([]rune(t)) == 1 && strings.Contains(bulletMarks, t) }
@@ -290,13 +290,13 @@ func widestGaps(u [][4]float32, words []gword) func(i, j int) float32 {
 
 // prepare turns a page's words into the network's inputs; geometry is in units
 // of the median word height.
-func prepare(words []gword, width, height int, hr, vr [][4]float32) graph {
+func prepare(words []gword, width, height float32, rules *ruling) graph {
 	n := len(words)
 	g := graph{n: n, feats: make([]float32, n*nFeat), ids: make([]int64, n)}
 	if n == 0 {
 		return g
 	}
-	W, H := float32(width), float32(height)
+	W, H := width, height
 	hs, sizes := make([]float32, n), make([]float32, n)
 	for i, w := range words {
 		hs[i], sizes[i] = max(w.box[3]-w.box[1], 1), float32(max(w.size, 1))
@@ -332,12 +332,12 @@ func prepare(words []gword, width, height int, hr, vr [][4]float32) graph {
 		f[0], f[1], f[2], f[3] = b[0]/W, b[1]/H, b[2]/W, b[3]/H
 		f[4], f[5] = (b[0]+b[2])/(2*W), (b[1]+b[3])/(2*H)
 		f[6], f[7] = (b[2]-b[0])/W, log32(hs[i]/med)
-		f[8], f[9] = log32(sizes[i]/msz), float32(float64(med)/float64(height)*50)
+		f[8], f[9] = log32(sizes[i]/msz), float32(float64(med)/float64(H)*50)
 		f[11] = 1 // upright
 		f[15] = 1 // read by OCR
-		f[16] = float32(flag(b[3] < float32(0.08*float64(height))))
-		f[17] = float32(flag(b[1] > float32(0.92*float64(height))))
-		f[18] = float32(flag(width > height))
+		f[16] = float32(flag(b[3] < float32(0.08*float64(H))))
+		f[17] = float32(flag(b[1] > float32(0.92*float64(H))))
+		f[18] = float32(flag(W > H))
 		for k, v := range textFeatures(w.text) {
 			f[19+k] = float32(v)
 		}
@@ -349,7 +349,7 @@ func prepare(words []gword, width, height int, hr, vr [][4]float32) graph {
 		f[40] = float32(float64(w.pos) / float64(max(w.nseg-1, 1)))
 		f[41], f[42] = float32(flag(lineMin[w.line] == i)), float32(flag(lineMax[w.line] == i))
 		f[43] = float32(math.Log1p(float64(len(lineSegs[w.line]))) / 2)
-		g.ids[i] = int64(crc32.ChecksumIEEE([]byte(wordShape(w.text))) % shapeBuckets)
+		g.ids[i] = shapeID(w.text, 8)
 	}
 	var kind []float32
 	g.nb, g.nbm, kind = neighbours(u)
@@ -362,8 +362,11 @@ func prepare(words []gword, width, height int, hr, vr [][4]float32) graph {
 		}
 		return out
 	}
-	h, v := scale(hr), scale(vr)
-	ruleFeatures(g.feats, u, h, v)
+	var h, v [][4]float32
+	if rules != nil {
+		h, v = scale(rules.hr), scale(rules.vr)
+		ruleFeatures(g.feats, u, h, v)
+	}
 	for i := range n {
 		for k := range kAll {
 			at := i*kAll + k
@@ -611,6 +614,9 @@ func between(links []link, group []int) []link {
 	return out
 }
 
+// ruling is a page's horizontal and vertical rules.
+type ruling struct{ hr, vr [][4]float32 }
+
 type wordGraph struct{ m *onnx.Model }
 
 func openWordGraph(dir string) (*wordGraph, error) {
@@ -705,7 +711,7 @@ func argmax(v []float32) int {
 }
 
 // blocks groups a page's segments and labels each group.
-func (w *wordGraph) blocks(segs []segment, width, height int, hr, vr [][4]float32, task int) ([]block, error) {
+func (w *wordGraph) blocks(segs []segment, width, height int, rules *ruling, task int) ([]block, error) {
 	words := modelWords(segs)
 	if len(words) == 0 {
 		return nil, nil
@@ -714,7 +720,7 @@ func (w *wordGraph) blocks(segs []segment, width, height int, hr, vr [][4]float3
 	cls := make([]float32, len(words)*nc)
 	var links []link
 	for _, ids := range bands(words, maxWords) {
-		g := prepare(subset(words, ids), width, height, hr, vr)
+		g := prepare(subset(words, ids), float32(width), float32(height), rules)
 		c, _, el, err := network(w.m, g, task)
 		if err != nil {
 			return nil, err
