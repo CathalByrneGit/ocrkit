@@ -64,8 +64,8 @@ func (s *Store) ModelReady(id string) (ok bool, where string) {
 
 // PullModel downloads a catalogue model (or TablesID).
 func (s *Store) PullModel(id string) error {
-	if _, ok := LookupPleiasReader(id); ok {
-		_, err := s.PleiasDir(id)
+	if _, ok := LookupReader(id); ok {
+		_, err := s.ReaderDir(id)
 		return err
 	}
 	name, refs, ok := modelFiles(id)

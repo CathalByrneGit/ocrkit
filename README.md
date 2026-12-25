@@ -72,13 +72,25 @@ ocrkit text -model pleias-handwriting note.png  # pages of Latin handwriting
 ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
 ```
 
+## OCRia-nano reader
+
+Whole pages in Latin, CJK, right-to-left and other scripts. Its models are
+[LlamaIndex's](https://huggingface.co/llamaindex/OCRia-nano) and are **not
+open source**: the licence bars organisations with over $2M revenue or
+funding except for personal use or research, and use within competing OCR
+products except for research. Read it, then:
+
+```sh
+ocrkit models pull -accept-license ocria-nano-document   # 28 MB
+ocrkit md -model ocria-nano-document scan.pdf
+```
+
 ## Limits
 
 - `pleias-document` reads handwriting in Latin script only;
   `pleias-extended-document` reads other scripts too. Pleias's
   historical-script, music and Engram extras are not included.
-- ocr-formulas' whole-document profiles (Myna, Pleias-OCR, OCRia-nano) do not
-  run in ocrkit.
+- ocr-formulas' Myna document profile does not run in ocrkit.
 
 ## More
 

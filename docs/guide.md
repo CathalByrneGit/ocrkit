@@ -228,6 +228,31 @@ The line readers match Pleias's Python on its sample crops, and
 text the handwriting reader can confuse symbols, such as € with £. They
 are CLI and MCP options; the web and terminal UIs do not list them.
 
+### OCRia-nano reader
+
+`-model ocria-nano-document` finds, routes and reads lines with a Go port of
+the OCRia-nano reader in [LiteParse](https://github.com/run-llama/liteparse);
+ocrkit's own layout, tables and Markdown then write the document, so its
+output differs from LiteParse's. PDFs are rendered at 250 dpi.
+
+The models are not open source. `ocrkit models pull -accept-license
+ocria-nano-document` downloads them once you have read and accepted the
+[OCRia-nano Model License](https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE),
+which also covers the text they produce.
+
+Compared with LiteParse's reader on eight sample pages:
+
+- the same line boxes on all eight, but for one line;
+- the same text on 95% or more of lines on six;
+- less on two with very small print: 64% on an Arabic table and 81% on a
+  maths page. The recognisers are quantised, which goonnx runs in floating
+  point; onnxruntime with its integer fusions switched off differs from
+  itself by as much on those pages.
+
+It is slower than LiteParse: about 11 s for a dense table page on 4 cores,
+against 4.5 s on one. LiteParse's table model and its tiling of very large
+pages are not ported.
+
 ### Tables
 
 By default ocrkit builds tables from where text sits on the page. That

@@ -41,8 +41,8 @@ type Result struct {
 // Process runs the full pipeline.
 func Process(store *models.Store, req Request) (*Result, error) {
 	start := time.Now()
-	if r, ok := models.LookupPleiasReader(req.Spec.Model); ok {
-		return processPleias(store, req, r, start)
+	if r, ok := models.LookupReader(req.Spec.Model); ok {
+		return processReader(store, req, r, start)
 	}
 	var tables *pleias.Model
 	if req.Settings.withDefaults().Layout == "pleias" { // before any OCR, so a missing model fails fast

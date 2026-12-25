@@ -10,6 +10,10 @@ github.com/CathalByrneGit/goonnx v0.0.0-20261221180809-b854f153cf60 h1:1ajPujS28
 github.com/CathalByrneGit/goonnx v0.0.0-20261221180809-b854f153cf60/go.mod h1:yzRlzjf/JwUiyTJuNQNPnTJYx29j9PbcE2X7+ksNjso=
 github.com/CathalByrneGit/goonnx v0.0.0-20261224235541-551beb9e8f26 h1:X0nfDKaO7BVJJX7kw9CyUx2D7il4gGJOoTWhBsL6WMM=
 github.com/CathalByrneGit/goonnx v0.0.0-20261224235541-551beb9e8f26/go.mod h1:yzRlzjf/JwUiyTJuNQNPnTJYx29j9PbcE2X7+ksNjso=
+github.com/CathalByrneGit/goonnx v0.0.0-20261225001316-fc60cc76caa7 h1:6XNfMqEZz5Xq/4ckIkWbi5VlArzkYKBbHrXkDwVDh0w=
+github.com/CathalByrneGit/goonnx v0.0.0-20261225001316-fc60cc76caa7/go.mod h1:yzRlzjf/JwUiyTJuNQNPnTJYx29j9PbcE2X7+ksNjso=
+github.com/CathalByrneGit/goonnx v0.0.0-20261225002648-a520ea054674 h1:+ygWGLbkYktN8AMbskH0SyI7XRSmt05jU/cs6Rp/mxk=
+github.com/CathalByrneGit/goonnx v0.0.0-20261225002648-a520ea054674/go.mod h1:yzRlzjf/JwUiyTJuNQNPnTJYx29j9PbcE2X7+ksNjso=
 github.com/atotto/clipboard v0.1.4 h1:EH0zSVneZPSuFR11BlR9YppQTVDbh5+16AmcJi4g1z4=
 github.com/atotto/clipboard v0.1.4/go.mod h1:ZY9tmq7sm5xIbd9bOK4onWV4S6X0u6GY7Vn0Yu86PYI=
 github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ12Gv5o=

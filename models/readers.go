@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -16,37 +17,39 @@ import (
 	"github.com/CathalByrneGit/ocrkit/hub"
 )
 
-// PleiasReader is a whole Pleias-OCR reader, run by layout/pleias in place
-// of ocrkit's detector and recogniser.
-type PleiasReader struct {
+// Reader is a whole OCR reader with models of its own, run in place of
+// ocrkit's detector and recogniser: Pleias-OCR (layout/pleias) or OCRia-nano
+// (ocr/ocria).
+type Reader struct {
 	ID, Pipeline, About string
 	// Lock names a whole-document profile's file list, for a reader that is
 	// not a single formula.
 	Lock string
 }
 
-// PleiasReaders lists the readers -model accepts besides catalogue models.
-var PleiasReaders = []PleiasReader{
+// Readers lists the readers -model accepts besides catalogue models.
+var Readers = []Reader{
 	{ID: "pleias-document", Lock: "pleias-document", About: "whole pages: print, Latin handwriting, maths and tables"},
 	{ID: "pleias-extended-document", Lock: "pleias-extended-document", About: "as pleias-document, with CJK, right-to-left and other handwriting"},
 	{ID: "pleias-printed", Pipeline: "pleias-printed-v1", About: "printed pages in several scripts, with layout and tables"},
 	{ID: "pleias-handwriting", Pipeline: "pleias-linenet-v1", About: "pages of Latin handwriting"},
 	{ID: "pleias-handwriting-line", Pipeline: "pleias-hw-v1", About: "one 64 px high crop of Latin handwriting"},
 	{ID: "pleias-math-line", Pipeline: "pleias-math-v1", About: "one 96 px high crop of a formula, to LaTeX"},
+	{ID: OcriaID, Lock: OcriaID, About: "whole pages in many scripts; restricted licence, see ocrkit models pull " + OcriaID},
 }
 
-// LookupPleiasReader finds a reader by ID.
-func LookupPleiasReader(id string) (PleiasReader, bool) {
-	i := slices.IndexFunc(PleiasReaders, func(r PleiasReader) bool { return r.ID == id })
+// LookupReader finds a reader by ID.
+func LookupReader(id string) (Reader, bool) {
+	i := slices.IndexFunc(Readers, func(r Reader) bool { return r.ID == id })
 	if i < 0 {
-		return PleiasReader{}, false
+		return Reader{}, false
 	}
-	return PleiasReaders[i], true
+	return Readers[i], true
 }
 
-// PleiasThreshold is the reader's review threshold: its formula's default,
-// or Pleias's usual 0.8 for a document profile, which sets none.
-func PleiasThreshold(id string) float64 {
+// ReaderThreshold is the reader's review threshold: its formula's default,
+// or the usual 0.8 for a document profile, which sets none.
+func ReaderThreshold(id string) float64 {
 	if f := snapshot.Formulas[id]; f != nil {
 		return f.Presets["default"].Threshold
 	}
@@ -57,8 +60,9 @@ type readerFiles struct {
 	artifacts []Artifact // Repository and Revision filled in
 }
 
-// lockedFiles reads a document profile's lock: the files under onnx/, which
-// are all this port runs.
+// lockedFiles reads a document profile's lock and keeps the files this port
+// runs: the models and configs under onnx/ of a Pleias profile, and for
+// OCRia its detector, router and recognisers.
 func lockedFiles(name string) (readerFiles, error) {
 	raw, err := builtinCatalogue.ReadFile("catalogue/reference/" + name + ".json")
 	if err != nil {
@@ -76,16 +80,29 @@ func lockedFiles(name string) (readerFiles, error) {
 	}
 	var out readerFiles
 	for _, p := range slices.Sorted(maps.Keys(lock.Files)) {
-		if !strings.HasPrefix(p, "onnx/") || path.Clean(p) != p {
+		if !runs(name, p) || path.Clean(p) != p {
 			continue
 		}
 		f := lock.Files[p]
 		out.artifacts = append(out.artifacts, Artifact{Repository: lock.Repository, Revision: lock.Revision, Path: p, SHA256: f.SHA256, Size: f.Size})
 	}
+	if name == OcriaID { // the licence travels with the models
+		a := ocriaLicense
+		a.Repository, a.Revision = lock.Repository, lock.Revision
+		out.artifacts = append(out.artifacts, a)
+	}
 	return out, nil
 }
 
-func (r PleiasReader) files() (readerFiles, error) {
+func runs(lock, p string) bool {
+	if lock != OcriaID {
+		return strings.HasPrefix(p, "onnx/")
+	}
+	// not the copies for CPUs without VNNI, nor the table model
+	return !strings.HasSuffix(p, ".u8.onnx") && !strings.HasPrefix(p, "tablenet")
+}
+
+func (r Reader) files() (readerFiles, error) {
 	if r.Lock != "" {
 		return lockedFiles(r.Lock)
 	}
@@ -101,12 +118,15 @@ func (r PleiasReader) files() (readerFiles, error) {
 	return out, nil
 }
 
-// PleiasDir makes the reader's files available, checking each against its
+// ReaderDir makes the reader's files available, checking each against its
 // pinned hash, and returns the directory that holds them.
-func (s *Store) PleiasDir(id string) (string, error) {
-	r, ok := LookupPleiasReader(id)
+func (s *Store) ReaderDir(id string) (string, error) {
+	r, ok := LookupReader(id)
 	if !ok {
-		return "", fmt.Errorf("%q is not a Pleias reader", id)
+		return "", fmt.Errorf("%q is not a reader", id)
+	}
+	if id == OcriaID && !s.LicenseAccepted(id) {
+		return "", errors.New(OcriaTerms)
 	}
 	files, err := r.files()
 	if err != nil {

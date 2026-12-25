@@ -9,6 +9,16 @@ pleias_ocr/rec.py and pleias_ocr/_vendor/tablefmt.py. Pleias-OCR is
 published under the MIT License by PleIAs. Its model files are not part of
 this repository; they are downloaded from Hugging Face when installed.
 
+ocr/ocria is a Go port of the OCRia-nano reader of LiteParse
+(https://github.com/run-llama/liteparse, crates/liteparse/src/ocr/ocria, at
+1d7542d827d0adf7c20c2babce4a5ff7703324a8), Copyright LlamaIndex, Inc.,
+licensed under the Apache License 2.0 (ocr/ocria/LICENSE-LiteParse). The
+files were translated to Go and changed; tiling, the table model and the
+server are left out. ocr/ocria/testdata/reference holds a program that runs
+the original. The OCRia-nano models are not part of this repository and are
+not open source: they are downloaded only for a user who accepts the
+OCRia-nano Model License.
+
 OCR, layout and table models are downloaded from Hugging Face under their
 own licences; see each model's repository.
 

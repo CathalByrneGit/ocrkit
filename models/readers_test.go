@@ -31,7 +31,10 @@ func fakeReader(t *testing.T, id, body string) {
 
 // Every reader ocrkit names is in the built-in catalogue with its pipeline.
 func TestPleiasReadersInCatalogue(t *testing.T) {
-	for _, r := range PleiasReaders {
+	for _, r := range Readers {
+		if r.ID == OcriaID {
+			continue // TestOcriaFiles
+		}
 		if r.Lock != "" {
 			files, err := lockedFiles(r.Lock)
 			if err != nil || len(files.artifacts) < 15 {
@@ -50,7 +53,7 @@ func TestPleiasDir(t *testing.T) {
 	const id = "pleias-math-line"
 	fakeReader(t, id, "weights")
 	s := &Store{Dir: t.TempDir(), Offline: true}
-	if _, err := s.PleiasDir(id); err == nil || !strings.Contains(err.Error(), "ocrkit models pull "+id) {
+	if _, err := s.ReaderDir(id); err == nil || !strings.Contains(err.Error(), "ocrkit models pull "+id) {
 		t.Fatalf("offline: %v", err)
 	}
 	gets := 0
@@ -61,7 +64,7 @@ func TestPleiasDir(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("HF_ENDPOINT", srv.URL)
 	s.Offline = false
-	dir, err := s.PleiasDir(id)
+	dir, err := s.ReaderDir(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +74,10 @@ func TestPleiasDir(t *testing.T) {
 	}
 	// A damaged cached file is fetched again; good ones are not.
 	os.WriteFile(f, []byte("damaged"), 0o644)
-	if _, err := s.PleiasDir(id); err != nil || gets != 5 {
+	if _, err := s.ReaderDir(id); err != nil || gets != 5 {
 		t.Fatalf("%v, %d downloads", err, gets)
 	}
-	if _, err := s.PleiasDir("pleias-auto"); err == nil {
+	if _, err := s.ReaderDir("pleias-auto"); err == nil {
 		t.Fatal("accepted a profile ocrkit does not run")
 	}
 }

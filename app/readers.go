@@ -10,12 +10,13 @@ import (
 	"github.com/CathalByrneGit/ocrkit/layout/pleias"
 	"github.com/CathalByrneGit/ocrkit/models"
 	"github.com/CathalByrneGit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/ocr/ocria"
 )
 
 // readPageFunc reads one page with a Pleias reader.
 type readPageFunc func(img image.Image, number int) (doc.Page, error)
 
-func pleiasPageReader(reader models.PleiasReader, dir string) (readPageFunc, error) {
+func pleiasPageReader(reader models.Reader, dir string) (readPageFunc, error) {
 	if reader.Lock != "" || reader.Pipeline == "pleias-printed-v1" {
 		b, err := pleias.OpenBundle(dir)
 		if err != nil {
@@ -70,37 +71,59 @@ func pleiasPageReader(reader models.PleiasReader, dir string) (readPageFunc, err
 	}, nil
 }
 
-// processPleias is Process for a Pleias reader. Detector and recogniser
-// settings do not apply: the reader has its own.
-func processPleias(store *models.Store, req Request, reader models.PleiasReader, start time.Time) (*Result, error) {
+// processReader is Process for a reader with its own models. Detector and
+// recogniser settings do not apply.
+func processReader(store *models.Store, req Request, reader models.Reader, start time.Time) (*Result, error) {
 	if req.Spec.Det != "" || req.Spec.Rec != "" || req.Spec.Dict != "" {
 		return nil, errors.New(reader.ID + " has its own models: -det, -rec and -dict do not apply")
 	}
-	dir, err := store.PleiasDir(reader.ID) // before reading, so a missing file fails fast
+	dir, err := store.ReaderDir(reader.ID) // before reading, so a missing file fails fast
 	if err != nil {
 		return nil, err
 	}
-	read, err := pleiasPageReader(reader, dir)
+	var read readPageFunc
+	var whole *ocria.Engine
+	if reader.ID == models.OcriaID {
+		whole, err = ocria.Open(dir)
+	} else {
+		read, err = pleiasPageReader(reader, dir)
+	}
 	if err != nil {
 		return nil, err
 	}
 	d := PipelineDefaults("", 0)
-	d.DPI, d.ReviewBelow = 150, models.PleiasThreshold(reader.ID)
+	d.DPI, d.ReviewBelow = 150, models.ReaderThreshold(reader.ID)
+	if reader.ID == models.OcriaID {
+		d.DPI = 250 // its profile's
+	}
 	st := req.Settings.forModel(d)
 	pages, err := doc.DecodeDPI(req.Data, st.DPI)
 	if err != nil {
 		return nil, err
 	}
-	out := &doc.Document{Source: req.Name}
+	out := &doc.Document{}
+	var results []*ocr.Result // ocria reads lines; layout is ocrkit's
 	for i, img := range pages {
-		p, err := read(img, i+1)
-		if err != nil {
-			return nil, fmt.Errorf("page %d: %w", i+1, err)
+		if whole != nil {
+			r, err := whole.Read(img)
+			if err != nil {
+				return nil, fmt.Errorf("page %d: %w", i+1, err)
+			}
+			results = append(results, r)
+		} else {
+			p, err := read(img, i+1)
+			if err != nil {
+				return nil, fmt.Errorf("page %d: %w", i+1, err)
+			}
+			out.Pages = append(out.Pages, p)
 		}
-		out.Pages = append(out.Pages, p)
 		if req.Progress != nil {
 			req.Progress(i+1, len(pages))
 		}
 	}
+	if whole != nil {
+		out = doc.Analyze(results) // headings are judged across pages
+	}
+	out.Source = req.Name
 	return finish(out, req, st, pages, start), nil
 }

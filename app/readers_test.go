@@ -11,9 +11,13 @@ import (
 // A reader that cannot run fails before any page is read, naming the fix.
 func TestProcessPleiasReaderMissing(t *testing.T) {
 	store := &models.Store{Dir: t.TempDir(), Offline: true}
-	for _, r := range models.PleiasReaders {
+	for _, r := range models.Readers {
 		_, err := Process(store, Request{Data: []byte("x"), Spec: models.Spec{Model: r.ID}})
-		if err == nil || !strings.Contains(err.Error(), "ocrkit models pull "+r.ID) {
+		want := "ocrkit models pull " + r.ID
+		if r.ID == models.OcriaID { // the terms come first
+			want = "ocrkit models pull -accept-license " + r.ID
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", r.ID, err)
 		}
 	}
@@ -41,8 +45,9 @@ func TestProcessPleiasReaders(t *testing.T) {
 		{"pleias-document", "../layout/pleias/testdata/engine/maths.png", `$V(r)<\frac`},
 		{"pleias-handwriting-line", "../layout/pleias/testdata/readers/hw.png", "Invoice 12345"},
 		{"pleias-math-line", "../layout/pleias/testdata/readers/math.png", "$$x+2=42$$"},
+		{models.OcriaID, "../models/testdata/review/invoice.png", "INV-2026-0042"},
 	} {
-		if _, err := store.PleiasDir(c.model); err != nil {
+		if _, err := store.ReaderDir(c.model); err != nil {
 			t.Logf("%s: not run: %v", c.model, err)
 			continue
 		}
