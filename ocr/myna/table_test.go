@@ -50,7 +50,8 @@ func TestTablesMatchMyna(t *testing.T) {
 			}
 			segs = append(segs, g)
 		}
-		got, err := model.blocks(readGray(t, path), segs)
+		// the reference has the label clean-ups off
+		got, err := model.tableBlocks(readGray(t, path), segs, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,6 +72,71 @@ func TestTablesMatchMyna(t *testing.T) {
 		}
 		if same != len(p.Blocks) || len(got) != len(p.Blocks) {
 			t.Errorf("%s: %d of %d blocks the same (%d found)", p.Page, same, len(p.Blocks), len(got))
+		}
+	}
+}
+
+type refWhole struct {
+	Page          string
+	Width, Height int
+	Segs          []struct {
+		Text     string
+		Box      [4]float32
+		Size     float64
+		Line     int
+		Conf     float64
+		Words    refWords
+		Spaced   refWords
+		Alt      *string
+		AltWords refWords
+	}
+	Blocks []struct{ Label, Text string }
+	HTML   string
+}
+
+func TestPagesMatchMyna(t *testing.T) {
+	dir := os.Getenv("OCRKIT_MYNA_MODELS")
+	if dir == "" {
+		t.Skip("set OCRKIT_MYNA_MODELS to run")
+	}
+	model, err := openLayout(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ref []refWhole
+	load(t, "testdata/whole_pages.json", &ref)
+	for _, p := range ref {
+		path := p.Page
+		if path[0] != '/' {
+			path = "../../" + path
+		}
+		var segs []segment
+		for _, s := range p.Segs {
+			g := segment{text: s.Text, box: s.Box, size: s.Size, line: s.Line, conf: s.Conf, words: s.Words.words(), spaced: s.Spaced.words()}
+			if s.Alt != nil {
+				g.alt, g.altW = *s.Alt, s.AltWords.words()
+			}
+			segs = append(segs, g)
+		}
+		got, err := model.page(readGray(t, path), segs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range max(len(got.blocks), len(p.Blocks)) {
+			var want, have [2]string
+			if i < len(p.Blocks) {
+				want = [2]string{p.Blocks[i].Label, p.Blocks[i].Text}
+			}
+			if i < len(got.blocks) {
+				have = [2]string{got.blocks[i].label, got.text(got.blocks[i])}
+			}
+			if want != have {
+				t.Errorf("%s: block %d is %q, want %q", p.Page, i, have, want)
+				break
+			}
+		}
+		if h := got.html(); h != p.HTML {
+			t.Errorf("%s: HTML differs:\n%s\nwant:\n%s", p.Page, h, p.HTML)
 		}
 	}
 }

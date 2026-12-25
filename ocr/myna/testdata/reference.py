@@ -12,6 +12,8 @@
     python reference.py layout MODELS page.png...  > layout_pages.json
     python reference.py grid                          (writes grid.png)
     python reference.py tables MODELS page.png...  > table_pages.json
+    python reference.py letter                        (writes letter.png)
+    python reference.py page MODELS page.png...    > whole_pages.json
 """
 import json
 import sys
@@ -377,6 +379,65 @@ def tables(models, paths):
     return res
 
 
+def letter():
+    """A page with a running head, a footer link, a page number, a salutation, numbered headings and two columns
+    with a word hyphenated across them."""
+    from PIL import Image, ImageDraw, ImageFont
+    free = "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"
+    img = Image.new("L", (1000, 1300), 255)
+    d_ = ImageDraw.Draw(img)
+    f = lambda n: ImageFont.truetype(free, n)
+    put = lambda x, y, t, n=22: d_.text((x, y), t, font=f(n), fill=0)
+    put(60, 20, "Journal of Harbour Studies, Vol. 4, No. 2", 18)
+    put(60, 110, "Notes on the Quays", 40)
+    put(60, 185, "Dear Sir or Madam,", 24)
+    put(60, 240, "1. The north quay", 28)
+    left = ("The quay was begun in the spring", "of that year and the masons were", "paid by the measured yard. Stone",
+            "came by sea from the quarry at", "the head of the bay, and the work", "went on until the winter gales",
+            "made it impossible to land any-")
+    right = ("thing further. In the following", "season the engineer reported that", "the foundations had settled and",
+             "that a further sum would be", "needed before the parapet could", "be raised. The board agreed to",
+             "this after some discussion.")
+    for i, t in enumerate(left):
+        put(60, 295 + 32 * i, t)
+    for i, t in enumerate(right):
+        put(530, 295 + 32 * i, t)
+    put(60, 560, "2. The south quay", 28)
+    for i, t in enumerate(("Nothing was done to the south quay in these years, although the", "pilots complained of its condition more than once.")):
+        put(60, 615 + 32 * i, t)
+    put(60, 720, "Yours faithfully,", 22)
+    put(60, 760, "The Harbour Master", 22)
+    put(480, 1180, "12", 20)
+    put(60, 1255, "https://example.org/harbour/notes", 18)
+    img.save("letter.png")
+
+
+def page(models, paths):
+    """Whole pages from the line stage's segments: order, labels, text and HTML. Formulas are left out."""
+    import os
+    import cv2
+    import myna_ocr.pipeline as P
+    from myna_ocr import render as R
+    P.MATHV1 = False
+    conv = P.Converter(models, threads=1)
+    res = []
+    for p in paths:
+        g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+        segs = conv.ocr_segments(g)
+        num = lambda v: [float(x) for x in v]
+        words = lambda ws: [num(b) + [t] for b, t in ws]
+        one = {"page": os.path.abspath(p).split("/ocrkit/")[-1], "width": g.shape[1], "height": g.shape[0],
+               "segs": [{"text": s.text, "box": num(s.box), "size": float(s.size), "line": s.line, "conf": float(s.conf),
+                         "words": words(s.words), "spaced": words(s.wspaced) if s.wspaced is not None else None,
+                         "alt": None if s.alt is None else s.alt[0],
+                         "altwords": None if s.alt is None else words(s.alt[1])} for s in segs]}
+        pg = conv._finish(g, segs, "ocr", {})
+        one["blocks"] = [{"label": b.label, "text": R.block_text(pg, b.segs)} for b in pg.blocks]
+        one["html"] = pg.html
+        res.append(one)
+    return res
+
+
 def ops():
     import cv2
     rng = np.random.default_rng(1)
@@ -420,9 +481,11 @@ if __name__ == "__main__":
         sys.exit(ruled())
     if what == "grid":
         sys.exit(grid())
+    if what == "letter":
+        sys.exit(letter())
     if what == "scripts":
         sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
         repairs(sys.argv[2]) if what == "repairs" else \
-        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables}[what](sys.argv[2], sys.argv[3:])
+        {"pages": pages, "recognize": recognize, "lines": lines, "layout": layout, "tables": tables, "page": page}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))

@@ -37,6 +37,7 @@ type layoutModel struct {
 	graph    *wordGraph // blocks
 	tabGraph *onnx.Model
 	tab      *onnx.Model
+	order    *onnx.Model // reading order
 }
 
 func openLayout(dir string) (*layoutModel, error) {
@@ -49,6 +50,9 @@ func openLayout(dir string) (*layoutModel, error) {
 		return nil, err
 	}
 	if l.tab, err = onnx.LoadFile(filepath.Join(dir, "tab.onnx")); err != nil {
+		return nil, err
+	}
+	if l.order, err = onnx.LoadFile(filepath.Join(dir, "order.onnx")); err != nil {
 		return nil, err
 	}
 	return l, nil
@@ -587,6 +591,11 @@ func (l *layoutModel) writeTables(blocks []block, segs []segment) error {
 // blocks arranges an upright page's segments into labelled blocks, tables
 // written out. Segments in tables are left with L's reading.
 func (l *layoutModel) blocks(g *image.Gray, segs []segment) ([]block, error) {
+	return l.tableBlocks(g, segs, true)
+}
+
+// tableBlocks is blocks with the label clean-ups optional, for tests.
+func (l *layoutModel) tableBlocks(g *image.Gray, segs []segment, clean bool) ([]block, error) {
 	// layout sees L's reading of the lines the handwriting reader took over,
 	// unless the page is mostly handwriting
 	alts := 0
@@ -622,6 +631,9 @@ func (l *layoutModel) blocks(g *image.Gray, segs []segment) ([]block, error) {
 			return nil, err
 		}
 		out = addTables(out, tabs, segs)
+	}
+	if clean {
+		out = relabel(out, segs, g.Rect.Dy())
 	}
 	out = glueHeads(out, segs)
 	if slices.ContainsFunc(out, func(b block) bool { return b.label == "table" }) {

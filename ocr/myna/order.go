@@ -20,6 +20,16 @@ type block struct {
 	segs  []int
 	box   [4]float32
 	html  string // set for tables
+	// locked keeps a block read as page furniture from being made a heading.
+	locked bool
+}
+
+// xySplit is one split xyCut made: the boxes on each side, the axis and the width
+// of the whitespace band.
+type xySplit struct {
+	first, second []int
+	axis          int
+	width         float32
 }
 
 func unionOf(boxes [][4]float32) [4]float32 {
@@ -130,11 +140,11 @@ func leafOrder(b [][4]float32, rtl bool) []int {
 }
 
 // xyCut orders boxes for reading; unit is the median text size.
-func xyCut(boxes [][4]float32, unit float64, rtl bool) []int {
+func xyCut(boxes [][4]float32, unit float64, rtl bool, splits *[]xySplit) []int {
 	gap := float32(max(minCut*unit, 1))
 	gutter := float32(max(colGap*unit, 1))
-	var cut func([]int) []int
-	cut = func(ids []int) []int {
+	var split func([]int) []int
+	split = func(ids []int) []int {
 		if len(ids) <= 1 {
 			return ids
 		}
@@ -184,16 +194,19 @@ func xyCut(boxes [][4]float32, unit float64, rtl bool) []int {
 		if len(first) == 0 || len(second) == 0 {
 			return leaf()
 		}
+		if splits != nil {
+			*splits = append(*splits, xySplit{first, second, axis, score})
+		}
 		if rtl && axis == 0 {
 			first, second = second, first
 		}
-		return append(slices.Clone(cut(first)), cut(second)...)
+		return append(slices.Clone(split(first)), split(second)...)
 	}
 	all := make([]int, len(boxes))
 	for i := range all {
 		all[i] = i
 	}
-	return cut(all)
+	return split(all)
 }
 
 // inLines orders a block's segments by text line, then along the line.
@@ -252,7 +265,7 @@ func inReading(segs []segment, ids []int) []int {
 		unit = 10
 	}
 	var out []int
-	for _, i := range xyCut(boxes, unit, mostlyRTL(texts)) {
+	for _, i := range xyCut(boxes, unit, mostlyRTL(texts), nil) {
 		out = append(out, ids[i])
 	}
 	return out

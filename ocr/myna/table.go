@@ -503,17 +503,10 @@ func cellLines(lines []string) []string {
 			first := []rune(t)
 			if len(prev) > 1 && prev[len(prev)-1] == '-' && unicode.IsLetter(prev[len(prev)-2]) &&
 				len(first) > 0 && unicode.IsLower(first[0]) {
-				n := len(prev) - 1
-				from := n
-				for from > 0 && unicode.IsLetter(prev[from-1]) {
-					from--
-				}
-				x := prev[from:n]
-				// a single letter or an acronym before the hyphen is a compound
-				if len(x) == 1 || !slices.ContainsFunc(x, func(r rune) bool { return !unicode.IsUpper(r) }) {
+				if compoundHyphen(out[len(out)-1], t) {
 					out[len(out)-1] += t
 				} else {
-					out[len(out)-1] = string(prev[:n]) + t
+					out[len(out)-1] = string(prev[:len(prev)-1]) + t
 				}
 				continue
 			}
