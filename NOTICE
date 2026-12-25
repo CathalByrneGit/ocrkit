@@ -21,7 +21,10 @@ OCRia-nano Model License.
 
 ocr/myna is a Go port of parts of myna-ocr 1.0.0
 (https://pypi.org/project/myna-ocr/, Apache License 2.0), translated from
-Python to Go. Its model files are not part of this repository.
+Python to Go and changed (ocr/myna/LICENSE-myna-ocr); the PDF text layer and
+searchable PDF output are left out. ocr/myna/testdata holds output of the original and the script
+that produces it. Its model files are not part of this repository; they are
+downloaded from https://huggingface.co/greasebird/myna-ocr (Apache 2.0).
 
 OCR, layout and table models are downloaded from Hugging Face under their
 own licences; see each model's repository.

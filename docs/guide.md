@@ -228,6 +228,22 @@ The line readers match Pleias's Python on its sample crops, and
 text the handwriting reader can confuse symbols, such as € with £. They
 are CLI and MCP options; the web and terminal UIs do not list them.
 
+### Myna reader
+
+`-model myna-document` is a Go port of the raster path of
+[myna-ocr](https://pypi.org/project/myna-ocr/) 1.0.0: skew and orientation,
+line finding, routed recognisers for many scripts, layout, tables, reading
+order and formulas as LaTeX. PDFs are rendered at 200 dpi.
+
+On eight sample pages seven give the same HTML as myna-ocr, and the eighth
+differs in one line. These took about 1.5 to 5 s a page on 4 cores, about
+twice as long as myna-ocr.
+
+Not ported: the PDF text layer (myna-ocr takes text from it where it can;
+ocrkit reads every PDF page as a scan), searchable PDF and overlay output.
+On very large pages the skew search takes an even sample of the ink where
+myna-ocr takes a random one. Table cells have no boxes of their own.
+
 ### OCRia-nano reader
 
 `-model ocria-nano-document` finds, routes and reads lines with a Go port of

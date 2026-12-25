@@ -18,8 +18,8 @@ import (
 )
 
 // Reader is a whole OCR reader with models of its own, run in place of
-// ocrkit's detector and recogniser: Pleias-OCR (layout/pleias) or OCRia-nano
-// (ocr/ocria).
+// ocrkit's detector and recogniser: Pleias-OCR (layout/pleias), OCRia-nano
+// (ocr/ocria) or Myna (ocr/myna).
 type Reader struct {
 	ID, Pipeline, About string
 	// Lock names a whole-document profile's file list, for a reader that is
@@ -27,10 +27,14 @@ type Reader struct {
 	Lock string
 }
 
+// MynaID names the Myna whole-page reader.
+const MynaID = "myna-document"
+
 // Readers lists the readers -model accepts besides catalogue models.
 var Readers = []Reader{
 	{ID: "pleias-document", Lock: "pleias-document", About: "whole pages: print, Latin handwriting, maths and tables"},
 	{ID: "pleias-extended-document", Lock: "pleias-extended-document", About: "as pleias-document, with CJK, right-to-left and other handwriting"},
+	{ID: MynaID, Lock: "myna-ocr", About: "whole scanned pages in many scripts, with layout, tables and maths"},
 	{ID: "pleias-printed", Pipeline: "pleias-printed-v1", About: "printed pages in several scripts, with layout and tables"},
 	{ID: "pleias-handwriting", Pipeline: "pleias-linenet-v1", About: "pages of Latin handwriting"},
 	{ID: "pleias-handwriting-line", Pipeline: "pleias-hw-v1", About: "one 64 px high crop of Latin handwriting"},
@@ -61,8 +65,9 @@ type readerFiles struct {
 }
 
 // lockedFiles reads a document profile's lock and keeps the files this port
-// runs: the models and configs under onnx/ of a Pleias profile, and for
-// OCRia its detector, router and recognisers.
+// runs: the models and configs under onnx/ of a Pleias profile, for OCRia its
+// detector, router and recognisers, and Myna's files less those only its
+// Python code reads.
 func lockedFiles(name string) (readerFiles, error) {
 	raw, err := builtinCatalogue.ReadFile("catalogue/reference/" + name + ".json")
 	if err != nil {
@@ -95,7 +100,12 @@ func lockedFiles(name string) (readerFiles, error) {
 }
 
 func runs(lock, p string) bool {
-	if lock != OcriaID {
+	switch lock {
+	case "myna-ocr":
+		return !strings.HasSuffix(p, ".marisa") && !strings.HasPrefix(p, "glyphtree") &&
+			!slices.Contains([]string{"config.json", "math_cmds.json", "mathdet.json", "meta_W.json", "shrike.json"}, p)
+	case OcriaID:
+	default:
 		return strings.HasPrefix(p, "onnx/")
 	}
 	// not the copies for CPUs without VNNI, nor the table model

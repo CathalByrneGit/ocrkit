@@ -115,3 +115,21 @@ func TestPleiasDocumentLock(t *testing.T) {
 		}
 	}
 }
+
+// Myna's files are those ocr/myna opens, all beside each other.
+func TestMynaLock(t *testing.T) {
+	files, err := lockedFiles("myna-ocr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := int64(0)
+	for _, a := range files.artifacts {
+		if strings.Contains(a.Path, "/") || a.SHA256 == "" || a.Size == 0 {
+			t.Errorf("%+v", a)
+		}
+		size += a.Size
+	}
+	if len(files.artifacts) != 35 || size>>20 != 58 {
+		t.Errorf("%d files, %d MB", len(files.artifacts), size>>20)
+	}
+}

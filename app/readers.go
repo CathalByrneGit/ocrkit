@@ -10,10 +10,11 @@ import (
 	"github.com/CathalByrneGit/ocrkit/layout/pleias"
 	"github.com/CathalByrneGit/ocrkit/models"
 	"github.com/CathalByrneGit/ocrkit/ocr"
+	"github.com/CathalByrneGit/ocrkit/ocr/myna"
 	"github.com/CathalByrneGit/ocrkit/ocr/ocria"
 )
 
-// readPageFunc reads one page with a Pleias reader.
+// readPageFunc reads one page with a whole-page reader.
 type readPageFunc func(img image.Image, number int) (doc.Page, error)
 
 func pleiasPageReader(reader models.Reader, dir string) (readPageFunc, error) {
@@ -71,6 +72,18 @@ func pleiasPageReader(reader models.Reader, dir string) (readPageFunc, error) {
 	}, nil
 }
 
+func mynaPageReader(dir string) (readPageFunc, error) {
+	e, err := myna.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	return func(img image.Image, n int) (doc.Page, error) {
+		p, err := e.Read(img)
+		p.Number = n
+		return p, err
+	}, nil
+}
+
 // processReader is Process for a reader with its own models. Detector and
 // recogniser settings do not apply.
 func processReader(store *models.Store, req Request, reader models.Reader, start time.Time) (*Result, error) {
@@ -83,9 +96,12 @@ func processReader(store *models.Store, req Request, reader models.Reader, start
 	}
 	var read readPageFunc
 	var whole *ocria.Engine
-	if reader.ID == models.OcriaID {
+	switch reader.ID {
+	case models.OcriaID:
 		whole, err = ocria.Open(dir)
-	} else {
+	case models.MynaID:
+		read, err = mynaPageReader(dir)
+	default:
 		read, err = pleiasPageReader(reader, dir)
 	}
 	if err != nil {
@@ -93,8 +109,11 @@ func processReader(store *models.Store, req Request, reader models.Reader, start
 	}
 	d := PipelineDefaults("", 0)
 	d.DPI, d.ReviewBelow = 150, models.ReaderThreshold(reader.ID)
-	if reader.ID == models.OcriaID {
+	switch reader.ID {
+	case models.OcriaID:
 		d.DPI = 250 // its profile's
+	case models.MynaID:
+		d.DPI = myna.DPI
 	}
 	st := req.Settings.forModel(d)
 	pages, err := doc.DecodeDPI(req.Data, st.DPI)

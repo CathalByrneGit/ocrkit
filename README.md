@@ -72,6 +72,15 @@ ocrkit text -model pleias-handwriting note.png  # pages of Latin handwriting
 ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
 ```
 
+## Myna reader
+
+Whole scanned pages in many scripts, with layout, tables and maths: a Go
+port of [myna-ocr](https://pypi.org/project/myna-ocr/) (Apache 2.0).
+
+```sh
+ocrkit md -model myna-document scan.pdf       # 58 MB on first use
+```
+
 ## OCRia-nano reader
 
 Whole pages in Latin, CJK, right-to-left and other scripts. Its models are
@@ -90,7 +99,8 @@ ocrkit md -model ocria-nano-document scan.pdf
 - `pleias-document` reads handwriting in Latin script only;
   `pleias-extended-document` reads other scripts too. Pleias's
   historical-script, music and Engram extras are not included.
-- ocr-formulas' Myna document profile does not run in ocrkit.
+- `myna-document` reads page images only: unlike myna-ocr it does not use a
+  PDF's text layer, and writes no searchable PDF.
 
 ## More
 

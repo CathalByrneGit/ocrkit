@@ -74,3 +74,18 @@ func TestParsers(t *testing.T) {
 		}
 	}
 }
+
+// A heading that starts like a list item is not escaped: the "#" already
+// decides what it is. A paragraph's number is escaped at its full stop, as
+// Markdown allows no backslash before a digit.
+func TestMarkdownNumberedText(t *testing.T) {
+	d := &Document{Pages: []Page{{Blocks: []Block{
+		{Type: Heading, Level: 2, Text: "1. The north quay"},
+		{Type: Paragraph, Text: "1897. The year it was built."},
+		{Type: Paragraph, Text: "# not a heading"},
+	}}}}
+	want := "## 1. The north quay\n\n1897\\. The year it was built.\n\n\\# not a heading\n"
+	if got := d.Markdown(); got != want {
+		t.Errorf("%q", got)
+	}
+}
