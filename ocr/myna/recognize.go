@@ -121,6 +121,7 @@ type reader struct {
 	visual, classes bool
 	styled          bool
 	lex             *lexicon
+	lm              *charLM // the CJK readers: look-alike and Hangul repairs
 }
 
 // openReader loads <name>.onnx and its vocabulary and settings from
@@ -224,7 +225,14 @@ func (r *reader) read(crops []cv.Plane) ([]reading, error) {
 		id := ids.AsInt()
 		for j, i := range idx {
 			valid, step := min(int(lengths[j]), n), float64(w)/float64(max(n, 1))
-			out[i] = r.decode(id[j*n:][:valid], conf[j*n:], step)
+			g := r.decode(id[j*n:][:valid], conf[j*n:], step)
+			if r.lm != nil && len(g.chars) > 0 {
+				k := res["topv"].Shape[2]
+				f := frames{nil, res["topv"].AsFloat()[j*n*k : (j+1)*n*k], res["topi"].AsInt()[j*n*k : (j+1)*n*k], k}
+				r.lm.fix(&g, f, r.chars)
+				repairHangul(&g, f, r.chars)
+			}
+			out[i] = r.finish(g.chars, g.confs, g.xs)
 			if r.lex != nil && out[i].text != "" && r.lex.needs(out[i].text, out[i].confs) {
 				k := res["topv"].Shape[2]
 				f := frames{res["blank"].AsFloat()[j*n:], res["topv"].AsFloat()[j*n*k:], res["topi"].AsInt()[j*n*k:], k}
@@ -237,9 +245,7 @@ func (r *reader) read(crops []cv.Plane) ([]reading, error) {
 
 // decode collapses one line's best classes; step is a frame's width in crop
 // pixels.
-func (r *reader) decode(ids []int64, conf []float32, step float64) reading {
-	var chars []string
-	var confs, xs []float64
+func (r *reader) decode(ids []int64, conf []float32, step float64) (g glyphs) {
 	prev := int64(-1)
 	for t, k := range ids {
 		if k != prev && k != r.blank {
@@ -247,11 +253,12 @@ func (r *reader) decode(ids []int64, conf []float32, step float64) reading {
 			if k > 0 && int(k) <= len(r.chars) {
 				c = r.chars[k-1]
 			}
-			chars, confs, xs = append(chars, c), append(confs, float64(conf[t])), append(xs, (float64(t)+0.5)*step)
+			g.chars, g.frames = append(g.chars, c), append(g.frames, t)
+			g.confs, g.xs = append(g.confs, float64(conf[t])), append(g.xs, (float64(t)+0.5)*step)
 		}
 		prev = k
 	}
-	return r.finish(chars, confs, xs)
+	return g
 }
 
 // rescore is the line as the lexicon reads it, at the same confidence.

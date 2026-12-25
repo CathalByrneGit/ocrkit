@@ -5,6 +5,7 @@
     python reference.py crops          > crop_ops.json     (no model; also writes strips.png)
     python reference.py recognize MODELS page.png... > read_pages.json
     python reference.py lexicon MODELS             > lexicon_ops.json
+    python reference.py repairs MODELS             > repair_ops.json
     python reference.py scripts                       (writes scripts.png)
     python reference.py lines MODELS page.png...   > route_pages.json
 """
@@ -164,10 +165,8 @@ def scripts():
 
 
 def lines(models, paths):
-    """The whole line stage (Converter.ocr_segments), with the language model and script fix off."""
+    """The whole line stage (Converter.ocr_segments) as myna-ocr runs it by default."""
     import os
-    for k in ("MYNA_CHARLM", "MYNA_SCRIPTFIX"):
-        os.environ[k] = "0"
     import cv2
     from myna_ocr.pipeline import Converter
     conv = Converter(models, threads=1)
@@ -207,6 +206,57 @@ def lexicon(models):
              ("• item one", "item one"), ("“quoted” text", "\"quoted\" text")]
     harm = [{"l": a, "h": b, "harm": R._lex_harm(a, b, lex.set)} for a, b in pairs]
     return {"latin": look, "w": wlook, "needs": needs, "harm": harm}
+
+
+def repairs(models):
+    """The CJK look-alike correction, the Hangul repair and the script fix on made-up readings."""
+    import numpy as np
+    from myna_ocr import charlm, hangul, scriptfix
+    from myna_ocr.recognize import Recognizer
+    chars = Recognizer(models + "/rec_topk_C.onnx", models + "/meta_C.json", 1).chars
+    cls = {c: i + 1 for i, c in enumerate(chars)}
+    rng = np.random.default_rng(5)
+
+    def frames(pool, n):
+        T = 3 * n + 2
+        topi = np.array([rng.choice(pool, 4, replace=False) for _ in range(T)])
+        topv = -np.sort(rng.random((T, 4)) * 5, 1)
+        return T, topv.astype(np.float32), topi
+
+    lm = charlm.CharLM(models + "/charlm_C.npz", chars)
+    common = [cls[c] for c in "的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实量都两体制机当使点从业本去把性好应开它合还因由其些然前外天政四日那社义事平形相全表间样与关各重新线内数正心反你明看原又么利比或但质气第向道命此变条只没结解问意建月公无系军很情者最立代想已通并提直题党程展五果料象员革位入常文总次品式活设及管特件长求老头基资边流路级少图山统接知较将组见计别她手角期根论运农指几九区强放决西被干做必战先回则任取据处队南给色光门即保治北造百规热领七海口东导器压志世金增争济阶油思术极交受联什认六共权收证改清己美再采转更单风切打白教速花带安场身车例真务具万每目至达走积示议声报斗完类八离华名确才科张信马节话米整空元况今集温传土许步群广石记需段研界拉林律叫且究观越织装影算低持音众书布复容儿须际商非验连断深难近矿千周委素技备半办青省列习响约支般史感劳便团往酸历市克何除消构府称太准精值号率族维划选标写存候毛亲快效斯院查江型眼王按格养易置派层片始却专状育厂京识适属圆包火住调满县局照参红细引听该铁价严龙飞" if c in cls]
+    idx = np.array(common[:300])
+    cjk = []
+    for _ in range(60):
+        n = int(rng.integers(2, 7))
+        T, topv, topi = frames(idx, n)
+        seq = [chars[int(topi[3 * j, 0]) - 1] for j in range(n)]
+        cs = [float(v) for v in rng.choice([0.4, 0.8, 0.99], n)]
+        fr = [3 * j for j in range(n)]
+        out, _ = lm.fix(seq, cs, fr, topv, topi)
+        cjk.append({"seq": seq, "cs": cs, "fr": fr, "topv": topv.ravel().tolist(), "topi": topi.ravel().tolist(), "out": out})
+
+    rep = hangul.Repair(chars)
+    jamo = [cls[c] for c in chars if len(c) == 1 and 0x1100 <= ord(c) <= 0x11FF]
+    pool = np.array([cls[c] for c in "ᄀᄂᄃᄅᄆᄋ하ᅥᅩᅮᅳᅵᅢᅦᆨᆫᆯᆼᆷ" if c in cls] + [cls[c] for c in "aM1. " if c in cls])
+    ko = []
+    for _ in range(250):
+        n = int(rng.integers(1, 8))
+        T, topv, topi = frames(pool, n)
+        seq = [chars[int(rng.choice(pool)) - 1] for _ in range(n)]
+        cs = [float(v) for v in rng.random(n).round(3)]
+        fr = [3 * j + 1 for j in range(n)]
+        xs = [t * 4.0 + 2 for t in fr]
+        o = rep.fix(seq, cs, xs, fr, topv, topi)
+        ko.append({"seq": seq, "cs": cs, "xs": xs, "fr": fr, "topv": topv.ravel().tolist(), "topi": topi.ravel().tolist(),
+                   "out": o[0], "outcs": o[1], "outxs": o[2], "outfr": o[3]})
+
+    texts = ["UпіLаb and XPHMATΙΣΤ", "P/р on Київ сегодня вечером", "code А2А and T34 model", "Ἡ ἡμέρα ἤτανε καλή σήμερα",
+             "Ἡ μῆνιν ἄειδε θεὰ", "ВАСЯ пошёл домой с собакой", "Paris 2019: СОСА-СОLА", "имя_файла x1 Ω3", "", "ooo ооо οοο",
+             "Ο καιρός σήμερα είναι ωραίος AE"]
+    pages = [["Ştefan şi Ţara", "şapte șase"], ["Ankara şehri", "dış işleri"], ["ștrand și ţară", "și șes șir"], ["a ş", "ș"]]
+    return {"cjk": cjk, "hangul": ko, "lines": [{"in": t, "out": scriptfix.fix_line(t)} for t in texts],
+            "pages": [{"in": p, "out": scriptfix.fix_page_cedilla(p)} for p in pages]}
 
 
 def ops():
@@ -251,5 +301,6 @@ if __name__ == "__main__":
     if what == "scripts":
         sys.exit(scripts())
     out = ops() if what == "ops" else crops() if what == "crops" else lexicon(sys.argv[2]) if what == "lexicon" else \
+        repairs(sys.argv[2]) if what == "repairs" else \
         {"pages": pages, "recognize": recognize, "lines": lines}[what](sys.argv[2], sys.argv[3:])
     print(json.dumps(out, separators=(",", ":")))

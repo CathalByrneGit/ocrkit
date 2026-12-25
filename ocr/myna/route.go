@@ -109,6 +109,11 @@ func openRouted(dir string) (*routed, error) {
 	if err := r.loadLexicons(dir); err != nil {
 		return nil, err
 	}
+	lm, err := openCharLM(dir)
+	if err != nil {
+		return nil, err
+	}
+	r.cjk.lm, r.korean.lm = lm, lm
 	return r, r.loadVariants(filepath.Join(dir, "variant_map.json"))
 }
 
@@ -602,10 +607,19 @@ func (r *routed) read(lines []strips) (*call, error) {
 		return nil, err
 	}
 	c.variants()
+	var latinLines []int
+	var texts []string
 	for k := range c.out {
 		if c.src[k] == "L" || c.src[k] == "H" {
-			c.out[k].text = digits(c.out[k].text)
+			c.out[k].text = fixScripts(digits(c.out[k].text))
+			if c.out[k].text != "" {
+				latinLines, texts = append(latinLines, k), append(texts, c.out[k].text)
+			}
 		}
+	}
+	fixCedillas(texts)
+	for i, k := range latinLines {
+		c.out[k].text = texts[i]
 	}
 	return c, nil
 }
