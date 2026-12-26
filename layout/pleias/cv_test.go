@@ -6,6 +6,8 @@ import (
 	"math"
 	"os"
 	"testing"
+
+	"github.com/CathalByrneGit/ocrkit/ocr"
 )
 
 type cvArr struct {
@@ -31,7 +33,7 @@ type cvCase struct {
 	In     cvArr           `json:"in"`
 	W      int             `json:"w"`
 	H      int             `json:"h"`
-	Src    [4][2]float32   `json:"src"`
+	Src    [][2]float64    `json:"src"`
 	M      [3][3]float64   `json:"m"`
 	N      int             `json:"n"`
 	Labels []int32         `json:"labels"`
@@ -87,21 +89,31 @@ func TestCV2Vectors(t *testing.T) {
 		switch c.Op {
 		case "resize_area":
 			sameBytes(t, name, resizeArea(c.In.gray(t), c.W, c.H).Pix, outArr.bytes(t), c.W)
+		case "resize_cubic":
+			sameBytes(t, name, resizeCubic(c.In.gray(t), c.W, c.H).Pix, outArr.bytes(t), c.W)
+		case "warp_white":
+			sameBytes(t, name, warpWhite(c.In.gray(t), cvMatrix(c.M), c.W, c.H).Pix, outArr.bytes(t), c.W)
+		case "polygon":
+			pts := make([]ocr.Point, len(c.Src))
+			for i, p := range c.Src {
+				pts[i] = ocr.Point{X: p[0], Y: p[1]}
+			}
+			sameBytes(t, name, polygonMask(pts, c.W, c.H), outArr.bytes(t), c.W)
 		case "resize_linear":
 			sameBytes(t, name, resizeLinear(c.In.gray(t), c.W, c.H).Pix, outArr.bytes(t), c.W)
 		case "warp":
 			dst := [4][2]float32{{0, 0}, {float32(c.W), 0}, {float32(c.W), float32(c.H)}, {0, float32(c.H)}}
-			m := perspective(c.Src, dst)
+			var src [4][2]float32
+			for i, p := range c.Src {
+				src[i] = [2]float32{float32(p[0]), float32(p[1])}
+			}
+			m := perspective(src, dst)
 			for i := 0; i < 9; i++ {
 				if want := c.M[i/3][i%3]; math.Abs(m[i]-want) > 1e-9*math.Max(1, math.Abs(want)) {
 					t.Errorf("%s: matrix[%d] = %v, want %v", name, i, m[i], want)
 				}
 			}
-			var cm [9]float64
-			for i := range cm {
-				cm[i] = c.M[i/3][i%3]
-			}
-			sameBytes(t, name, warp(c.In.gray(t), cm, c.W, c.H).Pix, outArr.bytes(t), c.W)
+			sameBytes(t, name, warp(c.In.gray(t), cvMatrix(c.M), c.W, c.H).Pix, outArr.bytes(t), c.W)
 		case "components":
 			g := c.In.gray(t)
 			n, lab, st := components(g.Pix, g.W, g.H)
@@ -142,4 +154,11 @@ func TestCV2Vectors(t *testing.T) {
 			t.Fatalf("unknown op %q", c.Op)
 		}
 	}
+}
+
+func cvMatrix(m [3][3]float64) (out [9]float64) {
+	for i := range out {
+		out[i] = m[i/3][i%3]
+	}
+	return out
 }

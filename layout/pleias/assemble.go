@@ -30,6 +30,19 @@ type pageLine struct {
 	HW   bool
 	Conf float64
 	Emb  []float32 // base reader embedding, or nil
+
+	PM    float64 // the router's maths score
+	Maths bool    // routed as maths
+	Order int     // detection order, which a handwritten page keeps
+	Math  bool    // Text came from the maths reader
+	Cont  bool    // read again as a formula continuing the line before
+}
+
+// assembleOpts are what stage 2 adds to assembly.
+type assembleOpts struct {
+	lineOrder bool // order by pageLine.Order, not the reading-order head
+	// cont reads lines[i] again as formula continuations, for each i in todo.
+	cont func(lines []pageLine, todo []int) error
 }
 
 // Element is one element of a page: a text block, field, table or
@@ -168,11 +181,10 @@ func sortLines(lines []pageLine) []pageLine {
 	return ls
 }
 
-// assemble is assemble_page for printed pages. It returns the elements in
-// reading order, regions placed among them by height, and the lines in the
-// sorted order Element.Lines indexes. (The handwritten-page order, from
-// LineNet, and the maths continuation pass arrive in stage 2.)
-func (m *Model) assemble(g *gray, lines []pageLine, regs []region) ([]Element, []pageLine, error) {
+// assemble is assemble_page. It returns the elements in reading order,
+// regions placed among them by height, and the lines in the sorted order
+// Element.Lines indexes.
+func (m *Model) assemble(g *gray, lines []pageLine, regs []region, opts assembleOpts) ([]Element, []pageLine, error) {
 	ls := sortLines(lines)
 	var els []Element
 	if n := len(ls); n > 0 {
@@ -193,10 +205,22 @@ func (m *Model) assemble(g *gray, lines []pageLine, regs []region) ([]Element, [
 		}
 		cls := argmax(o.Cls)
 		order := logHingeJML(o.Succ, o.Start, o.Before, n)
+		if opts.lineOrder {
+			for i := range order {
+				order[i] = i
+			}
+			sort.SliceStable(order, func(a, b int) bool { return ls[order[a]].Order < ls[order[b]].Order })
+		}
 		grp := unionGroups(o.Same)
 		rowp, colp := sigm(o.Row), sigm(o.Col)
 		cellg := cellGroups(pl, o)
 		cs, rs := argmax(o.CSpan), argmax(o.RSpan)
+
+		if opts.cont != nil {
+			if err := continueMath(ls, order, cls, grp, opts.cont); err != nil {
+				return nil, nil, err
+			}
+		}
 
 		var gorder []int
 		by := map[int][]int{}
@@ -381,7 +405,15 @@ func elementsJSON(els []Element, lines []pageLine, W, H int) []map[string]any {
 				for k, p := range l.Quad {
 					q[k] = []any{pyRound1000(p.X, W), pyRound1000(p.Y, H)}
 				}
-				ll = append(ll, map[string]any{"bbox": boxJSON(l.BBox, W, H), "quad": q, "text": l.Text, "src": "rec"})
+				src := "rec"
+				if l.Math {
+					src = "fl"
+				}
+				lm := map[string]any{"bbox": boxJSON(l.BBox, W, H), "quad": q, "text": l.Text, "src": src}
+				if l.Cont {
+					lm["cont"] = true
+				}
+				ll = append(ll, lm)
 			}
 			m["lines"] = ll
 		}

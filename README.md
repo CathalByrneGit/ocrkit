@@ -59,11 +59,48 @@ Japanese, Korean, Cyrillic, Greek, Arabic, Indic and Thai scripts. Their
 definitions come from [ocr-formulas](https://github.com/CathalByrneGit/ocr-formulas).
 Other ONNX models on Hugging Face can be installed, but are not reviewed.
 
+## Pleias readers
+
+[Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) models can replace
+ocrkit's own pipeline, for pages ocrkit's models do not suit:
+
+```sh
+ocrkit md -model pleias-document report.pdf     # print, handwriting, maths and tables
+ocrkit md -model pleias-extended-document a.pdf  # also CJK, Arabic, Hebrew... handwriting
+ocrkit md -model pleias-printed report.pdf      # printed pages only, smaller download
+ocrkit text -model pleias-handwriting note.png  # pages of Latin handwriting
+ocrkit text -model pleias-math-line eq.png      # one formula, to LaTeX
+```
+
+## Myna reader
+
+Whole scanned pages in many scripts, with layout, tables and maths: a Go
+port of [myna-ocr](https://pypi.org/project/myna-ocr/) (Apache 2.0).
+
+```sh
+ocrkit md -model myna-document scan.pdf       # 58 MB on first use
+```
+
+## OCRia-nano reader
+
+Whole pages in Latin, CJK, right-to-left and other scripts. Its models are
+[LlamaIndex's](https://huggingface.co/llamaindex/OCRia-nano) and are **not
+open source**: the licence bars organisations with over $2M revenue or
+funding except for personal use or research, and use within competing OCR
+products except for research. Read it, then:
+
+```sh
+ocrkit models pull -accept-license ocria-nano-document   # 28 MB
+ocrkit md -model ocria-nano-document scan.pdf
+```
+
 ## Limits
 
-- Handwriting and maths are not supported.
-- ocr-formulas' whole-document profiles (Myna, Pleias-OCR, OCRia-nano) do not
-  run in ocrkit.
+- `pleias-document` reads handwriting in Latin script only;
+  `pleias-extended-document` reads other scripts too. Pleias's
+  historical-script, music and Engram extras are not included.
+- `myna-document` reads page images only: unlike myna-ocr it does not use a
+  PDF's text layer, and writes no searchable PDF.
 
 ## More
 

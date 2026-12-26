@@ -207,6 +207,68 @@ The first default is `paddle-page-v1`'s, used by every reviewed model; the
 one in brackets applies to models you install yourself or give with
 `-det/-rec/-dict`. A setting left at its default follows the model.
 
+### Pleias readers
+
+`-model` also accepts readers ported to Go from Pleias-OCR. Each
+downloads its files on first use (or `ocrkit models pull <id>`), checked
+against the hashes in ocr-formulas. `-det/-rec/-dict` and the detector
+settings do not apply to them; lines under 0.8 confidence are flagged.
+
+| `-model` | Input | Notes |
+| --- | --- | --- |
+| `pleias-document` | pages | Pleias-OCR's whole page pipeline: printed text in several scripts, handwriting and maths sent to their own readers, orientation, layout, tables; about 90 MB |
+| `pleias-extended-document` | pages | as `pleias-document`, plus handwriting readers for CJK, right-to-left and other scripts; about 180 MB |
+| `pleias-printed` | pages | `pleias-document`, reading everything as print |
+| `pleias-handwriting` | pages | finds lines with LineNet, reads Latin handwriting |
+| `pleias-handwriting-line` | a 64 px high crop, 8 to 4096 px wide | Latin handwriting |
+| `pleias-math-line` | a 96 px high crop, 16 to 2048 px wide | one formula as LaTeX |
+
+The line readers match Pleias's Python on its sample crops, and
+`pleias-document` matches its elements and Markdown on the test pages. On printed
+text the handwriting reader can confuse symbols, such as € with £. They
+are CLI and MCP options; the web and terminal UIs do not list them.
+
+### Myna reader
+
+`-model myna-document` is a Go port of the raster path of
+[myna-ocr](https://pypi.org/project/myna-ocr/) 1.0.0: skew and orientation,
+line finding, routed recognisers for many scripts, layout, tables, reading
+order and formulas as LaTeX. PDFs are rendered at 200 dpi.
+
+On eight sample pages seven give the same HTML as myna-ocr, and the eighth
+differs in one line. These took about 1.5 to 5 s a page on 4 cores, about
+twice as long as myna-ocr.
+
+Not ported: the PDF text layer (myna-ocr takes text from it where it can;
+ocrkit reads every PDF page as a scan), searchable PDF and overlay output.
+On very large pages the skew search takes an even sample of the ink where
+myna-ocr takes a random one. Table cells have no boxes of their own.
+
+### OCRia-nano reader
+
+`-model ocria-nano-document` finds, routes and reads lines with a Go port of
+the OCRia-nano reader in [LiteParse](https://github.com/run-llama/liteparse);
+ocrkit's own layout, tables and Markdown then write the document, so its
+output differs from LiteParse's. PDFs are rendered at 250 dpi.
+
+The models are not open source. `ocrkit models pull -accept-license
+ocria-nano-document` downloads them once you have read and accepted the
+[OCRia-nano Model License](https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE),
+which also covers the text they produce.
+
+Compared with LiteParse's reader on eight sample pages:
+
+- the same line boxes on all eight, but for one line;
+- the same text on 95% or more of lines on six;
+- less on two with very small print: 64% on an Arabic table and 81% on a
+  maths page. The recognisers are quantised, which goonnx runs in floating
+  point; onnxruntime with its integer fusions switched off differs from
+  itself by as much on those pages.
+
+It is slower than LiteParse: about 11 s for a dense table page on 4 cores,
+against 4.5 s on one. LiteParse's table model and its tiling of very large
+pages are not ported.
+
 ### Tables
 
 By default ocrkit builds tables from where text sits on the page. That

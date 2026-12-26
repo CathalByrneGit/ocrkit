@@ -39,6 +39,10 @@ func fixturePageLines(f engFixture) []pageLine {
 		l.Text = m["text"].(string)
 		l.HW = fnum(m["hw"]) != 0
 		l.Conf = fnum(m["rconf"])
+		l.PM = fnum(m["pm"])
+		l.Maths = fnum(m["r5"]) == 4
+		l.Math = m["src"] == "fl"
+		l.Cont = m["fl_cont"] == true
 		if e, ok := m["rec_emb"].([]any); ok {
 			for _, v := range e {
 				l.Emb = append(l.Emb, float32(fnum(v)))
@@ -135,7 +139,7 @@ func TestAssembleFixtures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g, f := loadEngineFixture(t, name)
 			g = upright(t, g, f)
-			els, lines, err := m.assemble(g, fixturePageLines(f), fixtureRegions(f))
+			els, lines, err := m.assemble(g, fixturePageLines(f), fixtureRegions(f), assembleOpts{})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -358,6 +358,10 @@ func runModels(store *models.Store, args []string) error {
 				}
 			}
 		}
+		fmt.Fprintln(tw, "\nOTHER READERS (-model)\tREADS")
+		for _, r := range models.Readers {
+			fmt.Fprintf(tw, "%s\t%s\n", r.ID, r.About)
+		}
 		if ok, _ := store.ModelReady(models.TablesID); ok {
 			fmt.Fprintf(tw, "\ntables: Pleias tables (-layout pleias) downloaded, 16 MB; remove with ocrkit models rm %s\n", models.TablesID)
 		}
@@ -402,11 +406,21 @@ func runModels(store *models.Store, args []string) error {
 			fmt.Fprintf(tw, "calibrated\t%s\n", info.Rec.Calibrated)
 		}
 	case "pull":
-		ids := args[1:]
+		fs := flag.NewFlagSet("pull", flag.ContinueOnError)
+		accept := fs.Bool("accept-license", false, "accept the licence of a model that has its own terms")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		ids := fs.Args()
 		if len(ids) == 0 {
 			ids = []string{models.DefaultModel}
 		}
 		for _, id := range ids {
+			if *accept && id == models.OcriaID {
+				if err := store.AcceptLicense(id); err != nil {
+					return err
+				}
+			}
 			if err := store.PullModel(id); err != nil {
 				return err
 			}

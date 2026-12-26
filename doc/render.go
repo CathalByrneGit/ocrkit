@@ -24,7 +24,7 @@ func (d *Document) Markdown() string {
 		for _, b := range p.Blocks {
 			switch b.Type {
 			case Heading:
-				sb.WriteString(strings.Repeat("#", b.Level) + " " + mdEscape(b.Text) + "\n\n")
+				sb.WriteString(strings.Repeat("#", b.Level) + " " + b.Text + "\n\n")
 			case Paragraph:
 				lines := strings.Split(b.Text, "\n")
 				for i, l := range lines {
@@ -49,13 +49,15 @@ func (d *Document) Markdown() string {
 	return strings.TrimRight(sb.String(), "\n") + "\n"
 }
 
-var mdSpecial = regexp.MustCompile(`^(#{1,6}\s|>|\d+\.\s|[-+*]\s)`)
+var mdSpecial = regexp.MustCompile(`^(#{1,6}\s|>|[-+*]\s)`)
+var mdNumber = regexp.MustCompile(`^(\d+)(\.\s)`)
 
+// mdEscape keeps a paragraph from being read as a heading, quote or list.
 func mdEscape(s string) string {
 	if mdSpecial.MatchString(s) {
 		return `\` + s
 	}
-	return s
+	return mdNumber.ReplaceAllString(s, `${1}\${2}`)
 }
 
 func writeMDTable(sb *strings.Builder, rows [][]string) {
