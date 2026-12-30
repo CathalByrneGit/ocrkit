@@ -429,6 +429,42 @@ func labelScore(label, key string) float64 {
 	return s
 }
 
+// maxBareValueWords bounds the value after a label that has no colon.
+const maxBareValueWords = 8
+
+// labelIndex finds label (lower case) in line (lower case) where it reads as a
+// label, not as words in a sentence: a whole word or phrase, and either at the
+// start of the line (after any numbering such as "3." or "(b)") or followed by a
+// colon. It returns the byte index (or -1) and whether a colon follows. Without this a field called
+// "decision" would take "on the" from "...a decision on the application...".
+func labelIndex(line, label string) (int, bool) {
+	if label == "" {
+		return -1, false
+	}
+	isWord := func(r byte) bool {
+		return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 0x80
+	}
+	for from := 0; from <= len(line)-len(label); {
+		i := strings.Index(line[from:], label)
+		if i < 0 {
+			return -1, false
+		}
+		i += from
+		end := i + len(label)
+		from = i + 1
+		if i > 0 && isWord(line[i-1]) || end < len(line) && isWord(line[end]) {
+			continue // inside another word
+		}
+		if strings.TrimLeft(line[:i], " \t0123456789.()-–") == "" {
+			return i, strings.HasPrefix(strings.TrimLeft(line[end:], " \t"), ":")
+		}
+		if strings.HasPrefix(strings.TrimLeft(line[end:], " \t"), ":") {
+			return i, true // "... label: value"
+		}
+	}
+	return -1, false
+}
+
 func findByLabel(d *Document, f *Field, labels []string, opt ExtractOptions) (string, int, bool) {
 	type cand struct {
 		raw   string
@@ -441,11 +477,16 @@ func findByLabel(d *Document, f *Field, labels []string, opt ExtractOptions) (st
 			low := strings.ToLower(l.Text)
 			for _, lab := range labels {
 				ls := strings.ToLower(camelToSpace(lab))
-				idx := strings.Index(low, ls)
+				idx, colon := labelIndex(low, ls)
 				if idx < 0 {
 					continue
 				}
 				rest := strings.TrimLeft(l.Text[idx+len(ls):], " :#-–\t")
+				// Without a colon the label is only a label if a short value follows:
+				// a long tail is a sentence that happens to start with the words.
+				if !colon && wordCount(rest) > maxBareValueWords {
+					continue
+				}
 				var raw string
 				if _, ok := coerce(rest, f, opt); ok && rest != "" {
 					raw = rest
