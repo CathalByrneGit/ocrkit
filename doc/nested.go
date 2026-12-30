@@ -37,6 +37,15 @@ func fillSchema(d *Document, ex *Extraction, s *Schema, opt ExtractOptions) (map
 func fillFields(sc, global scope, fields []*Field, prefix string, parent []string, vals map[string]any, src map[string]FieldMatch, opt ExtractOptions) {
 	used := map[string]bool{}
 	var pending []*Field
+	// The "only entity of this type" fallback is a guess that is safe only when
+	// one field of the type wants it. With several (date_received, decision_date,
+	// ...) the same lone date would fill them all.
+	scalarsOfType := map[string]int{}
+	for _, f := range fields {
+		if f.Type != "object" && f.Type != "array" {
+			scalarsOfType[f.Type]++
+		}
+	}
 	for _, f := range fields {
 		path := joinPath(prefix, f.Name)
 		switch {
@@ -50,7 +59,7 @@ func fillFields(sc, global scope, fields []*Field, prefix string, parent []strin
 				vals[f.Name], src[path] = []any{}, FieldMatch{Method: "missing"}
 			}
 		default:
-			v, m, ok := fillScalar(sc, f, f.labels(), sc.lines != nil || parent == nil, opt)
+			v, m, ok := fillScalar(sc, f, f.labels(), (sc.lines != nil || parent == nil) && scalarsOfType[f.Type] == 1, opt)
 			if ok {
 				vals[f.Name], src[path] = v, m
 				used[norm(m.Raw)] = true
